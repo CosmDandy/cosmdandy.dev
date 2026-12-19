@@ -1008,10 +1008,21 @@
   function moveFrom(el, before, after, duration) {
     const dx = before.left - after.left, dy = before.top - after.top;
     const scale = before.width / after.width;
-    return el.animate({
+    const motion = el.animate({
       transformOrigin: ['0 0', '0 0'],
       transform: ['translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', 'none']
     }, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    if (el === stage) {
+      motion.pause();
+      const start = performance.now();
+      requestAnimationFrame(function advance(now) {
+        if (motion.playState !== 'paused') return;
+        if (now - start >= duration) return motion.finish();
+        motion.currentTime = Math.max(0, now - start);
+        requestAnimationFrame(advance);
+      });
+    }
+    return motion;
   }
 
   function endFlight() {

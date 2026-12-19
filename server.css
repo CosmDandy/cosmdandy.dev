@@ -689,7 +689,8 @@ body.view-rig .sfx-btn { display: grid; }
   }
   /* Hover: the unit lifts a little and brightens. Eight points of lift read
      as though the part had already been pulled; three read as a response. */
-  .pick:hover .pick-body { transform: translateY(-3px); filter: brightness(1.2) saturate(1.08); }
+  .pick:hover .pick-body { filter: brightness(1.2) saturate(1.08); }
+  .cpu-slot:hover .pick-body { transform: translateY(-3px); }
   .pick .pick-body { transition: transform var(--glide), filter var(--fade); }
 
   /* The tag lives next to its unit and does not run past the edge of the
@@ -2292,21 +2293,21 @@ body.view-rig .sfx-btn { display: grid; }
    мгновенно перепрыгивала к левому краю и только потом колонка начинала
    ехать. Теперь меняется одна величина — ширина колонки, — а схема идёт за
    ней сама, оставаясь в своей колонке по центру. */
-.rig.service .stage {
+.rig.service .stage-bounds {
   width: min(100%, var(--rig-w));
 }
 
 /* Места в гриде заданы явно. Без этого лента, объявившая себе первую
    колонку, уводила приборы во вторую строку — и в сервисном режиме они
    оказывались под машиной справа, а страница обзаводилась прокруткой. */
-.stage    { grid-area: 1 / 1 / 2 / 2; }
+.stage-bounds { grid-area: 1 / 1 / 2 / 2; position: relative; }
 .rig-side { grid-area: 1 / 2 / 3 / 3; }
 .timeline { grid-area: 2 / 1 / 3 / 2; }
 
 /* 96%, а не 100%: перспектива уводит нижний край схемы за габарит сцены,
    и последние проценты — это запас, чтобы задняя панель не подлезала
    под приборы. */
-.stage { width: min(96%, var(--rig-w)); margin: 0 auto; }
+.stage-bounds { width: min(96%, var(--rig-w)); margin: 0 auto; }
 
 .rig-side {
   display: grid;
@@ -2341,7 +2342,7 @@ body.view-rig .sfx-btn { display: grid; }
   .rig.service .rig-body { grid-template-columns: minmax(0, 1fr); }
   /* Потолок оставляем: голое width: 100% било по нему и растягивало машину
      на всю колонку, из-за чего приборы под ней уезжали за экран. */
-  .stage { width: min(100%, var(--rig-w)); }
+  .stage-bounds { width: min(100%, var(--rig-w)); }
   /* Колонка одна, поэтому консоль становится третьей строкой — иначе она
      осталась бы в несуществующей второй колонке. Машина при этом ужимается:
      под ней теперь стоят и лента, и консоль, и на прежнем размере страница
@@ -2430,7 +2431,6 @@ body.zoom { overflow: hidden; }
    там он бережёт композицию страницы, а здесь страницы нет, есть предмет.
    Верхний отступ — под шапку с именем, иначе она ложится на фронт машины. */
 .rig.zoom { --rig-w: min(88vh * 1.66, 94vw); }
-.stage-bounds { display: contents; }
 .rig.zoom .stage-bounds {
     display: flow-root;
     width: max-content;
@@ -2530,6 +2530,7 @@ a.callout.lit .co-dot { fill: var(--head); }
    гасли через две секунды после наведения, по одной. Без перехода они
    приглушаются сразу, а фон под ними уходит за свои 0.28s. */
 .rig .lyr-deck, .rig .lyr-parts, .rig .lid > svg { transition: filter 0.28s ease; }
+.rig.lid-off:not(.service) :is(.lyr-deck, .lyr-parts) { will-change: filter; }
 .rig.spot:not(.service) .lyr-deck,
 .rig.spot:not(.service) .lyr-parts,
 .rig.spot:not(.service) .lid > svg { filter: brightness(0.75); }

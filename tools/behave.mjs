@@ -669,6 +669,44 @@ const early = await inspect.evaluate(async () => {
 });
 check('the first shift-click during entry keeps the tilted target',
       early.handled && early.drift < 3 && Math.abs(early.scale - 1.6) < 0.002 && early.stable, JSON.stringify(early));
+const returned = await inspect.evaluate(async () => {
+  const stage = document.querySelector('.stage');
+  const board = document.getElementById('board');
+  const step = () => board.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, shiftKey: true, clientX: 660, clientY: 410
+  }));
+  step();
+  const [first] = stage.getAnimations();
+  await new Promise(requestAnimationFrame);
+  step();
+  const moves = stage.getAnimations();
+  const replaced = first?.playState === 'idle' && moves.length === 1 && moves[0] !== first;
+  await Promise.all(moves.map(a => a.finished));
+  return { replaced, running: stage.getAnimations().length,
+           scale: board.getBoundingClientRect().width / board.clientWidth };
+});
+check('a second shift-click interrupts magnification and settles at overview',
+      returned.replaced && !returned.running && Math.abs(returned.scale - 1) < 0.002, JSON.stringify(returned));
+const riserEdge = await inspect.evaluateHandle(() => {
+  const part = document.querySelector('#board [data-riser="1"]');
+  const rect = part.querySelector('.pick-body').getBoundingClientRect();
+  const x = Math.round(rect.left + rect.width / 3);
+  let y = Math.floor(rect.bottom);
+  while (y > rect.top && !part.contains(document.elementFromPoint(x, y))) y--;
+  const events = [];
+  for (const type of ['mouseenter', 'mouseleave']) part.addEventListener(type, () => events.push(type));
+  return { x, y, events };
+});
+const edge = await riserEdge.jsonValue();
+await inspect.mouse.move(edge.x, edge.y - 12);
+await inspect.mouse.move(edge.x, edge.y);
+await inspect.waitForTimeout(650);
+const held = await riserEdge.jsonValue();
+await inspect.mouse.move(edge.x, edge.y + 8);
+const left = await riserEdge.jsonValue();
+check('the upper riser stays hovered at its lower edge after zooming out',
+      held.events.join() === 'mouseenter' && left.events.join() === 'mouseenter,mouseleave', JSON.stringify(left));
+await riserEdge.dispose();
 await inspect.keyboard.press('Escape');
 await inspect.locator('#rig:not(.zoom):not(.zooming)').waitFor();
 await inspect.locator('#zoom-btn').click();
