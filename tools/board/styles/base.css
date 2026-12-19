@@ -1057,7 +1057,7 @@ body:has(.rig.assembly) .assemble-btn { filter: opacity(0.45); pointer-events: n
   .rig:not(.assembly, .init, .tags-off) .chassis.idle :is(.svc-shine, .die-shine) {
     animation-name: none;
   }
-  .rig:not(.assembly, .init, .tags-off) .chassis.idle .led-act {
+  .rig:not(.assembly, .init, .tags-off) .chassis.idle :is(.led-act, .led-hb) {
     animation-play-state: paused;
   }
 
@@ -1323,6 +1323,7 @@ body.zoom { overflow: hidden; }
     max-width: none;
     will-change: transform;
     overflow-anchor: none;
+    overscroll-behavior: none;
     z-index: 3;
     display: block;
     padding: 0;
@@ -1339,6 +1340,13 @@ body.zoom { overflow: hidden; }
         var(--bg);
 }
 .rig.zoom .rig-body::-webkit-scrollbar { width: 0; height: 0; }
+.rig.zoom .rig-glow {
+    filter: none;
+    inset: -42% -20%;
+    mask-image: linear-gradient(to right, transparent, black 30% 70%, transparent),
+                linear-gradient(to bottom, transparent, black 33% 67%, transparent);
+    mask-composite: intersect;
+}
 /* Курсор поля задан в конце файла, вместе с остальным поведением shift. */
 
 /* Сама машина. Ширина задаётся множителем, а не потолком: щелчок увеличивает
@@ -1349,10 +1357,18 @@ body.zoom { overflow: hidden; }
    там он бережёт композицию страницы, а здесь страницы нет, есть предмет.
    Верхний отступ — под шапку с именем, иначе она ложится на фронт машины. */
 .rig.zoom { --rig-w: min(88vh * 1.66, 94vw); }
+.stage-bounds { display: contents; }
+.rig.zoom .stage-bounds {
+    display: flow-root;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+    overflow: clip;
+}
 .rig.zoom .stage {
     width: calc(var(--rig-w) * var(--zoom, 1));
     max-width: none;
-    margin: 84px auto 48px;
+    margin: 84px auto 0;
     /* Перехода по ширине здесь нет нарочно: приближение ведёт скрипт, кадр за
        кадром, вместе с прокруткой. Переход менял размер сам по себе, а точка
        под курсором при этом никого не держала. */
@@ -1366,35 +1382,6 @@ body.zoom { overflow: hidden; }
     will-change: auto;
     backface-visibility: visible;
 }
-
-/* ── Адрес под курсором ───────────────────────────────────────────────────
- * Наводя на бирку или на узел, гость видит, куда попадёт. Браузер показывает
- * это в углу окна мелким шрифтом — здесь адрес идёт за курсором и читается
- * сразу. Держим его тихим: подсказка, а не баннер.
- */
-.link-hint {
-    position: fixed;
-    left: 0; top: 0;
-    z-index: 6;
-    padding: 7px 11px;
-    border-radius: 9px;
-    border: 1px solid rgba(147, 161, 161, 0.22);
-    background: rgba(6, 22, 27, 0.94);
-    color: rgba(238, 232, 213, 0.92);
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 0.76rem;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-    pointer-events: none;
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.97);
-    transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.link-hint.on { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-/* Схема протокола глуше самого адреса: она одинаковая у всех ссылок и
-   нужна лишь как признак «это адрес». */
-.link-hint .lh-scheme { color: rgba(147, 161, 161, 0.55); }
-.link-hint .lh-host { color: var(--cyan); }
 
 /* ── Партномера узлов ─────────────────────────────────────────────────────
  * У каждого узла на плате отпечатан хэш коммита, который его последним менял.

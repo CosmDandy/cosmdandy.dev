@@ -160,51 +160,6 @@
     });
   }
 
-  // ── The address under the cursor ───────────────────────────────────────
-  // Where a unit leads is visible before the click: the hint follows the
-  // cursor and takes the address apart — the scheme dimmer, the host in the
-  // schematic's colour, the path in the ordinary tone.
-  const linkHint = document.getElementById('link-hint');
-
-  // Хвост адреса обрезаем. Ссылки с хэшем бывают в полсотни знаков, и
-  // подсказка из тихой строчки у курсора превращалась в баннер во всю ширину
-  // окна — при том, что читают в ней только имя хоста и начало пути.
-  const HINT_TAIL = 28;
-  let hintContent;
-
-  function trimTail(tail) {
-    return tail.length > HINT_TAIL ? tail.slice(0, HINT_TAIL - 1) + '…' : tail;
-  }
-
-  // Место у курсора одно, а сказать в нём можно разное: под ссылкой — адрес,
-  // в лупе — чем приближают. Поэтому размещение отделено от содержания.
-  function placeHint(html, x, y) {
-    if (!linkHint) return;
-    if (html !== hintContent) {
-      linkHint.innerHTML = html;
-      hintContent = html;
-    }
-    linkHint.classList.add('on');
-    // Keep the hint inside the window: near the right edge it would run off
-    // the screen.
-    const w = linkHint.offsetWidth, h = linkHint.offsetHeight;
-    const left = Math.min(x + 18, window.innerWidth - w - 12);
-    const top = Math.min(Math.max(y - h - 14, 10), window.innerHeight - h - 10);
-    linkHint.style.transform = 'translate3d(' + left + 'px,' + top + 'px,0)';
-  }
-
-  function showLinkHint(href, x, y) {
-    const m = /^(https?:\/\/|mailto:)([^/]*)(.*)$/.exec(href) || [];
-    placeHint(m.length
-      ? '<span class="lh-scheme">' + m[1] + '</span>'
-        + '<span class="lh-host">' + m[2] + '</span>' + trimTail(m[3])
-      : trimTail(href), x, y);
-  }
-
-  function hideLinkHint() {
-    if (linkHint) linkHint.classList.remove('on');
-  }
-
   // ── Подсказка над границей занятости ─────────────────────────────────
   // Границы показывают, где занято, но не говорят, чем именно и кем. Адрес
   // подписан на самом квадрате, однако в мелкие он не влезает, а хозяин не
@@ -419,16 +374,6 @@
   }
 
   if (linkHint) {
-    // Карточка — такой же набор ссылок, и адрес там нужен ровно затем же.
-    // Раньше подсказка жила только на схеме, и на узком экране, где схемы нет,
-    // её не было вовсе.
-    document.addEventListener('mousemove', function (e) {
-      if (e.target.closest('.rig')) return;
-      const a = e.target.closest('a[href]');
-      const href = a && a.getAttribute('href');
-      if (href && !href.startsWith('#')) showLinkHint(href, e.clientX, e.clientY);
-      else hideLinkHint();
-    });
     rig.addEventListener('mousemove', function (e) {
       // Над границами занятости говорит их собственный обработчик — он стоит
       // ниже по дереву и уже показал адрес квадрата. Событие всплывает сюда,
@@ -441,7 +386,7 @@
       // к этому времени уже знает — там он читал адреса ссылок.
       if (rig.classList.contains('zoom')) {
         // Наведение на узел — работа с узлом, приближение тут ни при чём.
-        if (drag?.moved || e.target.closest('a, [role="button"]') ||
+        if (screenOpen() || drag?.moved || e.target.closest('a, [role="button"]') ||
             (!e.shiftKey && e.target.closest('.pick, .unit'))) hideLinkHint();
         else placeHint(zoomHint(), e.clientX, e.clientY);
         return;
@@ -1007,6 +952,7 @@
   function pickView() {
     if (!wide.matches) setZoom(false, true);
     setView(wide.matches ? 'rig' : 'card');
+    if (screenOpen()) shadow(wide.matches);
   }
 
   setView(wide.matches ? 'rig' : 'card');
@@ -1066,7 +1012,10 @@
 
   function endFlight() {
     clearTimeout(flyTimer);
-    for (const animation of flight) animation.cancel();
+    for (const animation of flight) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
     flight = [];
     rig.classList.remove('zooming', 'zoom-shift');
   }
@@ -1096,7 +1045,10 @@
     if (immediate) { changeMode(on); return; }
     line(on ? 'inspect: on · shift + клик — приблизить · esc — выход'
             : 'inspect: off', 'muted');
-    if (on === rig.classList.contains('zoom')) return;
+    if (on === rig.classList.contains('zoom')) {
+      if (on && !rig.classList.contains('service')) toggleService();
+      return;
+    }
     if (reduced) { changeMode(on); return; }
     rig.classList.add('zoom-shift');
     flyTimer = wait(190, function () {
@@ -1154,35 +1106,23 @@
   // ── Приближение ────────────────────────────────────────────────────────
   const ZOOM_MS = 340;
 
-  // Границы возят по самой схеме, а не по прокручиваемой области. Область
-  // шире машины: перспектива и подписи рисуются за габарит сцены, и браузер
-  // считает это содержимым — замерено, при машине в 2337 точек область выходила
-  // 3892, то есть полторы тысячи точек пустоты справа. По ней-то и уезжало
-  // «вправо бесконечно».
-  function scrollMax() {
-    return [Math.max(0, stage.offsetLeft + stage.offsetWidth - rigBody.clientWidth),
-            Math.max(0, stage.offsetTop + stage.offsetHeight - rigBody.clientHeight)];
+  let centre;
+  function rememberCentre() {
+    centre = [(rigBody.scrollLeft + rigBody.clientWidth / 2 - stage.offsetLeft) / stage.offsetWidth,
+              (rigBody.scrollTop + rigBody.clientHeight / 2 - stage.offsetTop) / stage.offsetHeight];
   }
 
-  function panTo(x, y) {
-    const [mx, my] = scrollMax();
-    rigBody.scrollLeft = Math.max(0, Math.min(mx, x));
-    rigBody.scrollTop = Math.max(0, Math.min(my, y));
-  }
-
-  // Границы держим на любом движении поля, а не только на перетаскивании.
-  // Рука ходит через panTo и упирается в край схемы, а колесо, тачпад и стрелки
-  // идут мимо него — прямо в собственную прокрутку поля. Она шире: снятая
-  // крышка лежит сбоку и для браузера остаётся содержимым. Замерено на окне
-  // 1440×950 и третьей ступени: схема кончается на 1809, прокрутка пускала до
-  // 3969 — две тысячи точек, на которых нет ничего, кроме фона. Оттуда и
-  // «сдвинул влево, справа пусто».
   rigBody.addEventListener('scroll', function () {
-    if (!rig.classList.contains('zoom')) return;
-    const [mx, my] = scrollMax();
-    if (rigBody.scrollLeft > mx) rigBody.scrollLeft = mx;
-    if (rigBody.scrollTop > my) rigBody.scrollTop = my;
+    if (zoomStep && wide.matches) rememberCentre();
   }, { passive: true });
+
+  window.addEventListener('resize', function () {
+    if (!zoomStep || !wide.matches || !zoomWanted) return;
+    zoomAnim?.cancel();
+    rigBody.scrollTo(stage.offsetLeft + centre[0] * stage.offsetWidth - rigBody.clientWidth / 2,
+                     stage.offsetTop + centre[1] * stage.offsetHeight - rigBody.clientHeight / 2);
+    rememberCentre();
+  });
 
   function zoomTo(step, cx, cy) {
     const before = stage.getBoundingClientRect();
@@ -1193,8 +1133,9 @@
     zoomStep = step;
     applyZoom();
     const rect = stage.getBoundingClientRect();
-    panTo(rigBody.scrollLeft + rect.left + rect.width * x - cx,
-          rigBody.scrollTop + rect.top + rect.height * y - cy);
+    rigBody.scrollTo(rigBody.scrollLeft + rect.left + rect.width * x - cx,
+                     rigBody.scrollTop + rect.top + rect.height * y - cy);
+    if (zoomStep) rememberCentre();
     if (!reduced) zoomAnim = moveFrom(stage, before, stage.getBoundingClientRect(), ZOOM_MS);
     if (linkHint?.classList.contains('on')) placeHint(zoomHint(), cx, cy);
   }
@@ -1203,7 +1144,7 @@
     if (dragClick && e.detail) {
       dragClick = false;
     } else {
-      if (!zoomWanted || !rig.classList.contains('zoom') || !e.shiftKey ||
+      if (!zoomWanted || !rig.classList.contains('zoom') || !e.shiftKey || screenOpen() ||
           e.target.closest('a, button, [role="button"], input, textarea')) return;
       zoomTo((zoomStep + 1) % ZOOM_STEPS.length, e.clientX, e.clientY);
     }
@@ -1232,7 +1173,7 @@
       rig.classList.add('dragging');
       hideLinkHint();
     }
-    panTo(drag.left - dx, drag.top - dy);
+    rigBody.scrollTo(drag.left - dx, drag.top - dy);
   });
   function endDrag(e) {
     if (!drag || (e?.pointerId != null && drag.id !== e.pointerId)) return;
