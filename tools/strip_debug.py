@@ -22,6 +22,8 @@ import re
 import sys
 from pathlib import Path
 
+import stamp_assets
+
 LAYERS = ('lyr-bounds', 'lyr-overlap', 'lyr-clash', 'lyr-grid')
 OPEN_CLOSE = re.compile(r'<g\b|</g>')
 
@@ -51,6 +53,10 @@ def main(argv):
     for name in argv:
         page = Path(name)
         html = page.read_text(encoding='utf-8')
+        external = stamp_assets.ARTWORK in html
+        if external:
+            page = page.parent / stamp_assets.ARTWORK
+            html = page.read_text(encoding='utf-8')
         gone = []
         for cls in LAYERS:
             html, n = cut(html, cls)
@@ -58,6 +64,8 @@ def main(argv):
                 gone.append(f'{cls} −{n}')
                 total += n
         page.write_text(html, encoding='utf-8')
+        if external:
+            stamp_assets.main([str(Path(name).parent)])
         print(f'{page.name}: {", ".join(gone) if gone else "отладочных слоёв нет"}')
     print(f'вырезано {total} байт')
     return 0

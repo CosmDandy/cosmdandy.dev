@@ -283,6 +283,13 @@ body {
     opacity: 1;
 }
 
+body:not(.view-rig) :is(.rig, .zoom-btn, .assemble-btn, .sfx-btn, .dev-layers),
+body.view-rig main { display: none; }
+
+@media (min-width: 821px) and (scripting: enabled) {
+    body:not(.view-card) #card-view { display: none; }
+}
+
 main {
     position: relative;
     z-index: 2;

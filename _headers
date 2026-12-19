@@ -29,6 +29,9 @@
 /server.js
   Cache-Control: public, max-age=31536000, immutable
 
+/assets/rig.txt
+  Cache-Control: public, max-age=31536000, immutable
+
 /tg/style.css
   Cache-Control: public, max-age=31536000, immutable
 

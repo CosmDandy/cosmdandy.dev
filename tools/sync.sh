@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Rebuild the board and splice it into index.html between the markers.
-#
 # The build lives here rather than in the prototype sandbox: the commit hash of
 # every unit is worked out from its block file, and the part-number links have
 # to point into this same repository. build.py splices the page itself — a
@@ -34,4 +32,4 @@ python3 audit_text.py | tail -1
 # The revision strip: locally it has to be rebuilt by hand. Without this the
 # strip shows yesterday's history. It is deliberately not built in CI — the
 # strip is a development tool and does not go out with the site.
-python3 history.py | head -1
+python3 history.py | awk 'NR == 1'
