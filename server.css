@@ -2439,7 +2439,8 @@ body.zoom { overflow: hidden; }
     overflow: clip;
 }
 .rig.zoom .stage {
-    width: calc(var(--rig-w) * var(--zoom, 1));
+    display: block;
+    width: var(--rig-w);
     max-width: none;
     margin: 84px auto 0;
     /* Перехода по ширине здесь нет нарочно: приближение ведёт скрипт, кадр за
@@ -2451,6 +2452,8 @@ body.zoom { overflow: hidden; }
    картинкой. Рассматривают её плоской, иначе дальний край втрое мельче
    ближнего и подписи на нём не читаются. */
 .rig.zoom .chassis {
+    width: var(--rig-w);
+    margin: 0;
     transform: none;
     will-change: auto;
     backface-visibility: visible;

@@ -505,6 +505,7 @@
       }
       board.innerHTML = markup;
       board.setAttribute('viewBox', v.viewBox);
+      if (zoomStep) applyZoom();
       // Архивная схема — снимок, а не машина. Сегодняшние стили писались под
       // сегодняшнюю разметку, и к чужой они местами не подходят: до шестидесятой
       // ревизии лопасти висели на <path> без своей точки вращения, а
@@ -817,7 +818,7 @@
     // Рекурсии здесь нет: setZoom снимает класс zoom прежде, чем сам дёрнет
     // toggleService, и его собственная проверка к этому моменту уже не
     // срабатывает.
-    if (!on && zoomWanted) setZoom(false);
+    if (!on && rig.classList.contains('zoom')) setZoom(false);
     if (!on) {
       // Assemble the machine completely: a unit could have been left at an
       // intermediate step too — with a drive latch flipped open or a heatsink
@@ -849,10 +850,10 @@
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    if (!rig.classList.contains('service') && !zoomWanted) return;
+    if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
-    if (zoomWanted) setZoom(false); else toggleService();
+    if (rig.classList.contains('zoom')) setZoom(false); else toggleService();
   }, true);
 
   // The registry of units. Every block says for itself what it is called in
@@ -973,13 +974,16 @@
   const ZOOM_STEPS = [1, 1.6, 2.4];
   const stage = rigBody.querySelector('.stage');
   let zoomStep = 0;
-  let zoomWanted = false;
   let zoomAnim;
-  let flyTimer;
   let flight = [];
 
   function applyZoom() {
-    rig.style.setProperty('--zoom', ZOOM_STEPS[zoomStep]);
+    const scale = ZOOM_STEPS[zoomStep];
+    const box = board.viewBox.baseVal;
+    stage.style.width = zoomStep ? `calc(var(--rig-w) * ${scale})` : '';
+    stage.style.aspectRatio = zoomStep ? `${box.width} / ${box.height}` : '';
+    chassis.style.scale = zoomStep ? scale : '';
+    chassis.style.transformOrigin = zoomStep ? '0 0' : '';
     rig.classList.toggle('zoom-max', zoomStep === ZOOM_STEPS.length - 1);
   }
 
@@ -1011,7 +1015,6 @@
   }
 
   function endFlight() {
-    clearTimeout(flyTimer);
     for (const animation of flight) {
       animation.onfinish = null;
       animation.cancel();
@@ -1024,19 +1027,16 @@
     rig.classList.toggle('zoom', on);
     document.body.classList.toggle('zoom', on);
     zoomStep = 0;
-    if (on) applyZoom();
-    else {
-      rig.style.removeProperty('--zoom');
-      rig.classList.remove('zoom-max');
-      armZoom(false);
-    }
-    rigBody.scrollTo(0, 0);
+    applyZoom();
+    if (!on) armZoom(false);
     if (rig.classList.contains('service') !== on) toggleService();
+    rigBody.scrollTo(0, 0);
   }
 
   function setZoom(on, immediate = false) {
-    if (!immediate && on === zoomWanted) return;
-    zoomWanted = on;
+    if (!immediate && on === rig.classList.contains('zoom')) return;
+    const parts = immediate || reduced ? [] : Array.from(rig.querySelectorAll(FLY_SEL),
+      el => ({ el, before: el.getBoundingClientRect() }));
     endFlight();
     zoomAnim?.cancel();
     endDrag();
@@ -1045,29 +1045,21 @@
     if (immediate) { changeMode(on); return; }
     line(on ? 'inspect: on · shift + клик — приблизить · esc — выход'
             : 'inspect: off', 'muted');
-    if (on === rig.classList.contains('zoom')) {
-      if (on && !rig.classList.contains('service')) toggleService();
-      return;
-    }
     if (reduced) { changeMode(on); return; }
-    rig.classList.add('zoom-shift');
-    flyTimer = wait(190, function () {
-      rig.classList.add('zooming');
-      const parts = Array.from(rig.querySelectorAll(FLY_SEL), el => ({ el, before: el.getBoundingClientRect() }));
-      rigBody.style.transition = 'none';
-      changeMode(on);
-      for (const p of parts) p.after = p.el.getBoundingClientRect();
-      rigBody.style.transition = '';
-      for (const p of parts) {
-        if (p.before.width && p.after.width) flight.push(moveFrom(p.el, p.before, p.after, FLY));
-      }
-      if (flight.length) flight[0].onfinish = endFlight;
-      else endFlight();
-    });
+    rig.classList.add('zoom-shift', 'zooming');
+    rigBody.style.transition = 'none';
+    changeMode(on);
+    for (const p of parts) p.after = p.el.getBoundingClientRect();
+    rigBody.style.transition = '';
+    for (const p of parts) {
+      if (p.before.width && p.after.width) flight.push(moveFrom(p.el, p.before, p.after, FLY));
+    }
+    if (flight.length) flight[0].onfinish = endFlight;
+    else endFlight();
   }
 
   zoomBtn.addEventListener('click', function () {
-    setZoom(!zoomWanted);
+    setZoom(!rig.classList.contains('zoom'));
   });
 
   // ── shift ──────────────────────────────────────────────────────────────
@@ -1117,19 +1109,26 @@
   }, { passive: true });
 
   window.addEventListener('resize', function () {
-    if (!zoomStep || !wide.matches || !zoomWanted) return;
+    if (!zoomStep || !wide.matches) return;
     zoomAnim?.cancel();
     rigBody.scrollTo(stage.offsetLeft + centre[0] * stage.offsetWidth - rigBody.clientWidth / 2,
                      stage.offsetTop + centre[1] * stage.offsetHeight - rigBody.clientHeight / 2);
     rememberCentre();
   });
 
-  function zoomTo(step, cx, cy) {
+  function zoomTo(step, event) {
+    const { clientX: cx, clientY: cy } = event;
     const before = stage.getBoundingClientRect();
-    const x = (cx - before.left) / before.width;
-    const y = (cy - before.top) / before.height;
+    const tilted = flight.length && board.contains(event.target);
+    const x = tilted ? event.offsetX / board.clientWidth : (cx - before.left) / before.width;
+    const y = tilted ? event.offsetY / board.clientHeight : (cy - before.top) / before.height;
     zoomAnim?.cancel();
-    if (flight.length) endFlight();
+    if (flight.length) {
+      for (const a of chassis.getAnimations()) if (a.transitionProperty === 'transform') a.finish();
+      endFlight();
+      before.x = cx - before.width * x;
+      before.y = cy - before.height * y;
+    }
     zoomStep = step;
     applyZoom();
     const rect = stage.getBoundingClientRect();
@@ -1144,9 +1143,9 @@
     if (dragClick && e.detail) {
       dragClick = false;
     } else {
-      if (!zoomWanted || !rig.classList.contains('zoom') || !e.shiftKey || screenOpen() ||
+      if (!rig.classList.contains('zoom') || !e.shiftKey || screenOpen() ||
           e.target.closest('a, button, [role="button"], input, textarea')) return;
-      zoomTo((zoomStep + 1) % ZOOM_STEPS.length, e.clientX, e.clientY);
+      zoomTo((zoomStep + 1) % ZOOM_STEPS.length, e);
     }
     e.preventDefault();
     e.stopPropagation();
@@ -1159,7 +1158,7 @@
   let dragClick = false;
   rigBody.addEventListener('pointerdown', function (e) {
     dragClick = false;
-    if (!zoomWanted || !rig.classList.contains('zoom') || e.button || !e.isPrimary || screenOpen()) return;
+    if (!rig.classList.contains('zoom') || e.button || !e.isPrimary || screenOpen()) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY,
              left: rigBody.scrollLeft, top: rigBody.scrollTop, moved: false };
   });

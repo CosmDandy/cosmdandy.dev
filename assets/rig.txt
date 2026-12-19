@@ -45,7 +45,7 @@
         font-size="28.8" font-weight="600" letter-spacing="0.10em">COSMDANDY</text>
   <text class="silk-line" x="1111" y="542" text-anchor="middle"
         font-family="ui-monospace, Menlo, monospace"
-        font-size="7" letter-spacing="0.06em">REV 166 · S/N 082C61F</text>
+        font-size="7" letter-spacing="0.06em">REV 167 · S/N 6B8945C</text>
   <path class="silk-rule" d="M1034 551 H1188" fill="none"/>
   <clipPath id="silk-clip"><rect x="1020" y="466" width="182" height="88"/></clipPath>
   <g clip-path="url(#silk-clip)">

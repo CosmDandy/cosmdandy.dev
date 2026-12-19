@@ -648,6 +648,29 @@ const spinning = () => inspect.evaluate(() => document.getAnimations().some(a =>
 check('idle stops rotor motion', !(await spinning()), 'spin');
 await inspect.mouse.move(350, 181);
 check('pointer movement wakes the rotors', await spinning(), 'spin');
+const early = await inspect.evaluate(async () => {
+  const board = document.getElementById('board');
+  const marker = document.createElementNS(board.namespaceURI, 'circle');
+  marker.setAttribute('cx', 320);
+  marker.setAttribute('cy', 315);
+  marker.setAttribute('r', 0.1);
+  board.append(marker);
+  document.getElementById('zoom-btn').click();
+  const before = marker.getBoundingClientRect();
+  const width = board.clientWidth;
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true,
+    clientX: Math.round(before.x), clientY: Math.round(before.y) });
+  marker.dispatchEvent(click);
+  await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
+  const after = marker.getBoundingClientRect();
+  marker.remove();
+  return { handled: click.defaultPrevented, drift: Math.hypot(after.x - before.x, after.y - before.y),
+           scale: board.getBoundingClientRect().width / width, stable: board.clientWidth === width };
+});
+check('the first shift-click during entry keeps the tilted target',
+      early.handled && early.drift < 3 && Math.abs(early.scale - 1.6) < 0.002 && early.stable, JSON.stringify(early));
+await inspect.keyboard.press('Escape');
+await inspect.locator('#rig:not(.zoom):not(.zooming)').waitFor();
 await inspect.locator('#zoom-btn').click();
 await inspect.locator('#rig.zoom:not(.zooming) .stage').waitFor();
 const focus = await inspect.evaluate(async () => {
@@ -659,10 +682,19 @@ const focus = await inspect.evaluate(async () => {
   await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
   const point = anchor.matrixTransform(board.getScreenCTM());
   return { drift: Math.hypot(point.x - x, point.y - y), pulled: !!board.querySelector('.pulled'),
-           zoom: document.getElementById('rig').style.getPropertyValue('--zoom') };
+           zoom: board.getBoundingClientRect().width / board.clientWidth };
 });
 check('shift-click zooms without pulling the DIMM or moving the target',
-      focus.zoom === '1.6' && !focus.pulled && focus.drift < 1, JSON.stringify(focus));
+      Math.abs(focus.zoom - 1.6) < 0.002 && !focus.pulled && focus.drift < 1, JSON.stringify(focus));
+await inspect.keyboard.down('Shift');
+await inspect.mouse.click(660, 410);
+await inspect.keyboard.up('Shift');
+const maxZoom = await inspect.evaluate(async () => {
+  const board = document.getElementById('board');
+  await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
+  return board.getBoundingClientRect().width / board.clientWidth;
+});
+check('maximum zoom scales the drawing without relaying out its SVG', Math.abs(maxZoom - 2.4) < 0.002, maxZoom);
 const overshoot = await inspect.evaluate(() => {
   const field = document.getElementById('rig-body');
   const board = field.querySelector('.stage');
@@ -1145,6 +1177,23 @@ const lidThere = await lidFlip(!lidWas);
 const lidBack = await lidFlip(lidWas);
 check('после ползунка обе кнопки крышки живы', lidThere && lidBack,
       `туда=${lidThere} обратно=${lidBack}`);
+await slide(0);
+await tap6('#zoom-btn');
+await p6.locator('#rig.zoom:not(.zooming) #board').waitFor();
+await p6.keyboard.down('Shift');
+await p6.mouse.click(750, 470, { clickCount: 2 });
+await p6.keyboard.up('Shift');
+await p6.evaluate(() => Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished)));
+await p6.keyboard.press('ArrowRight');
+await p6.waitForFunction(() => document.getElementById('tl-range').value === '1');
+const archiveFit = await p6.evaluate(() => {
+  const board = document.getElementById('board');
+  const rect = board.getBoundingClientRect();
+  return { scale: rect.width / board.clientWidth,
+           gap: document.querySelector('.stage').getBoundingClientRect().height - rect.height };
+});
+check('changing revision at maximum zoom updates the scroll bounds',
+      Math.abs(archiveFit.scale - 2.4) < 0.002 && Math.abs(archiveFit.gap) < 1, JSON.stringify(archiveFit));
 await p6.close();
 
 const failed = results.filter(r => !r[1]);
