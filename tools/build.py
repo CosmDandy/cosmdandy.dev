@@ -605,13 +605,19 @@ def main():
         print(f'слияние краски: {was} фигур → {now} '
               f'({100 * (was - now) // max(was, 1)}% меньше в странице)')
 
+    artwork = HERE.parent / 'assets/rig.txt'
+    markup = artwork.read_text(encoding='utf-8')
+    for key, drawing in (('BOARD', svg), ('LIDART', lidart)):
+        start, end = f'<!-- {key}:BEGIN -->', f'<!-- {key}:END -->'
+        drawing = re.sub(r'(?m)^[ \t]+$', '', drawing)
+        markup = markup[:markup.index(start)] + f'{start}\n{drawing}\n' + markup[markup.index(end):]
+    for probe in ('data-for=', 'class="die"', 'data-group="tw"'):
+        assert probe in markup, probe
+    artwork.write_text(markup, encoding='utf-8')
+
     page = HERE.parent / 'index.html'
     if page.exists():
         html = page.read_text(encoding='utf-8')
-        html = re.sub(r'(<!-- BOARD:BEGIN -->).*?(<!-- BOARD:END -->)',
-                      lambda m: m.group(1) + '\n' + svg + '\n' + m.group(2), html, flags=re.DOTALL)
-        html = re.sub(r'(<!-- LIDART:BEGIN -->).*?(<!-- LIDART:END -->)',
-                      lambda m: m.group(1) + '\n' + lidart + '\n' + m.group(2), html, flags=re.DOTALL)
         # We escape only "</": inside <script> it would close the tag early.
         spec = json.dumps(passport(), ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
         # Тот же серийный номер, что и на текстолите: паспорт берёт его из
@@ -621,8 +627,7 @@ def main():
         html = re.sub(r'(<!-- SPEC:BEGIN -->).*?(<!-- SPEC:END -->)',
                       lambda m: m.group(1) + '\n<script type="application/json" id="rig-spec">'
                                 + spec + '</script>\n' + m.group(2), html, flags=re.DOTALL)
-        for probe in ('data-for=', 'class="die"', 'data-group="tw"', 'id="rig-spec"'):
-            assert probe in html, probe
+        assert 'id="rig-spec"' in html
         page.write_text(html, encoding='utf-8')
 
     print(f'board: {len(board.parts)} fragments, {len(svg)} chars; '
