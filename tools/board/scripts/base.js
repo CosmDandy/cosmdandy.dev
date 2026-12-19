@@ -775,13 +775,33 @@
   // jumping.
   const chassisBox = document.querySelector('.chassis');
   let onScreen = true;
+  let idleTimer;
+
+  function boardActivity() {
+    if (reduced || rig.classList.contains('dormant')) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    else chassis.classList.remove('idle');
+    idleTimer = setTimeout(function () {
+      idleTimer = null;
+      chassis.classList.add('idle');
+    }, 5000);
+  }
+
+  ['pointermove', 'pointerdown', 'click', 'wheel', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, boardActivity, { capture: true, passive: true });
+  });
 
   function dormancy() {
     // While a full-screen layer stands over the machine there is no point in
     // computing the schematic either: it is not visible, and repainting a
     // semi-transparent layer over an animating SVG is the most expensive
     // thing that can be done here.
-    rig.classList.toggle('dormant', document.hidden || !onScreen || screenOpen());
+    const dormant = document.hidden || !onScreen || screenOpen();
+    rig.classList.toggle('dormant', dormant);
+    if (dormant) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    } else boardActivity();
   }
 
   if (chassisBox && 'IntersectionObserver' in window) {
@@ -793,6 +813,7 @@
     }, { threshold: 0 }).observe(chassisBox);
   }
   document.addEventListener('visibilitychange', dormancy);
+  boardActivity();
 
   // ── Uptime ─────────────────────────────────────────────────────────────
   let t0 = Date.now();

@@ -1052,6 +1052,15 @@ body:has(.rig.assembly) .assemble-btn { filter: opacity(0.45); pointer-events: n
     animation-play-state: paused !important;
   }
 
+  .rig.on:not(.assembly, .tags-off) .chassis.idle .fan:not(.pulled) .fan-blades,
+  .rig:not(.assembly, .init, .tags-off, .blackout) .chassis.idle .psu:not(.pulled) .fan-blades,
+  .rig:not(.assembly, .init, .tags-off) .chassis.idle :is(.svc-shine, .die-shine) {
+    animation-name: none;
+  }
+  .rig:not(.assembly, .init, .tags-off) .chassis.idle .led-act {
+    animation-play-state: paused;
+  }
+
   /* ── Сервисный режим: извлечение поштучно ─────────────────────────────── */
   .rig.service .pick { cursor: grab; }
   .rig.service .pick.pulled .pick-body { transform: translateY(-24px); }
