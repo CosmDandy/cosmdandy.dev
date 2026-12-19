@@ -1557,12 +1557,14 @@
         let mouseY = window.innerHeight / 2;
         let cursorX = mouseX, cursorY = mouseY;
         let dotsX = 0, dotsY = 0, dotsPos = '';
+        let cursorFrame = 0;
 
         document.addEventListener('mousemove', e => {
             mouseX = e.clientX;
             mouseY = e.clientY;
             cursorGlow.classList.add('visible');
-            updateProximityGlow(e.clientX, e.clientY);
+            if (!cursorFrame) cursorFrame = requestAnimationFrame(animate);
+            if (!document.body.classList.contains('view-rig')) updateProximityGlow(mouseX, mouseY);
         });
 
         document.addEventListener('mouseleave', () => {
@@ -1610,17 +1612,18 @@
             });
         }
 
-        (function animate() {
+        function animate() {
             cursorX += (mouseX - cursorX) * 0.15;
             cursorY += (mouseY - cursorY) * 0.15;
-            cursorGlow.style.left = cursorX + 'px';
-            cursorGlow.style.top = cursorY + 'px';
+            let moving = Math.abs(mouseX - cursorX) + Math.abs(mouseY - cursorY) > 0.1;
+            cursorGlow.style.transform = `translate3d(${cursorX}px, ${cursorY}px, 0) translate(-50%, -50%)`;
 
             if (!prefersReducedMotion) {
                 const targetDotsX = (mouseX / window.innerWidth - 0.5) * 10;
                 const targetDotsY = (mouseY / window.innerHeight - 0.5) * 10;
                 dotsX += (targetDotsX - dotsX) * 0.05;
                 dotsY += (targetDotsY - dotsY) * 0.05;
+                moving ||= Math.abs(targetDotsX - dotsX) + Math.abs(targetDotsY - dotsY) > 0.01;
                 // Сдвиг ставится каждому слою отдельно и обычным свойством.
                 // Переменной на корне тут быть не должно: она наследуется, и
                 // запись в неё раз в кадр отправляет браузер пересчитывать
@@ -1639,8 +1642,8 @@
                 }
             }
 
-            requestAnimationFrame(animate);
-        })();
+            cursorFrame = moving ? requestAnimationFrame(animate) : 0;
+        }
 
         document.querySelectorAll('.link-copy').forEach(link => {
             link.addEventListener('click', e => {

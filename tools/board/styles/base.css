@@ -176,7 +176,8 @@ body:has(.rig.assembly) .assemble-btn { filter: opacity(0.45); pointer-events: n
 /* Обе плитки лежат вне .rig, и общий запрет анимаций внутри схемы их не
    касается — как и переключатель темы, они отменяют своё появление сами. */
 @media (prefers-reduced-motion: reduce) {
-    .zoom-btn, .assemble-btn { animation: none; }
+    .zoom-btn, .assemble-btn, .sfx-btn,
+    .zoom-btn svg, .assemble-btn svg, .sfx-btn svg { animation: none; transition: none; }
 }
 
 
@@ -1150,7 +1151,7 @@ body:has(.rig.assembly) .assemble-btn { filter: opacity(0.45); pointer-events: n
     .fallback { display: flex; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .rig *, .rig *::before, .rig *::after { animation: none !important; transition-duration: 0.01ms !important; }
+    .rig *, .rig *::before, .rig *::after { animation: none !important; transition: none !important; }
     .chassis { transform: rotateX(14deg); opacity: 1; }
     .lid { display: none; }
   }
@@ -1310,6 +1311,9 @@ body.zoom { overflow: hidden; }
 .rig.zoom .rig-body {
     position: fixed;
     inset: 0;
+    max-width: none;
+    will-change: transform;
+    overflow-anchor: none;
     z-index: 3;
     display: block;
     padding: 0;
@@ -1348,7 +1352,11 @@ body.zoom { overflow: hidden; }
 /* Схема в этом режиме не наклонена. Наклон — это витрина: он делает машину
    картинкой. Рассматривают её плоской, иначе дальний край втрое мельче
    ближнего и подписи на нём не читаются. */
-.rig.zoom .chassis { transform: none; }
+.rig.zoom .chassis {
+    transform: none;
+    will-change: auto;
+    backface-visibility: visible;
+}
 
 /* ── Адрес под курсором ───────────────────────────────────────────────────
  * Наводя на бирку или на узел, гость видит, куда попадёт. Браузер показывает
@@ -1362,8 +1370,7 @@ body.zoom { overflow: hidden; }
     padding: 7px 11px;
     border-radius: 9px;
     border: 1px solid rgba(147, 161, 161, 0.22);
-    background: rgba(6, 22, 27, 0.9);
-    backdrop-filter: blur(6px);
+    background: rgba(6, 22, 27, 0.94);
     color: rgba(238, 232, 213, 0.92);
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
     font-size: 0.76rem;
@@ -1679,6 +1686,7 @@ a.callout.lit .co-dot { fill: var(--head); }
 .rig.zoom.shifted.zoom-max .rig-body { cursor: zoom-out; }
 .rig.zoom.dragging .rig-body,
 .rig.zoom.shifted.dragging .rig-body { cursor: grabbing; }
+.rig.zoom.dragging .stage { pointer-events: none; }
 
 /* Клавиша в подсказке набрана как клавиша — рамкой. Пока shift зажат, рамка
    загорается: это единственное подтверждение, что машина услышала. */
@@ -1724,8 +1732,8 @@ body.zoom .assemble-btn {
 /* Обе прижаты к правому краю: место переключателя темы освободилось, и без
    явного правила пересборка оставалась на своём третьем месте в ряду, а лупа
    выросшая вдвое наезжала на неё. */
-body.zoom .assemble-btn { right: 24px; }
-body.zoom .zoom-btn { right: 96px; }
+body.zoom .assemble-btn { right: 96px; }
+body.zoom .zoom-btn { right: 24px; }
 body.zoom .zoom-btn svg,
 body.zoom .assemble-btn svg { width: 27px; height: 27px; }
 
