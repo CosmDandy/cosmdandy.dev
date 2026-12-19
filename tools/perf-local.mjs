@@ -85,7 +85,7 @@ export async function local(run) {
       const context = await browser.newContext(settings);
       if (executablePath?.startsWith('/nix/store/')) {
         await context.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
-          document.querySelectorAll('input').forEach(el => el.remove());
+          document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; });
         }, { once: true }));
       }
       return context;

@@ -52,10 +52,10 @@ const page = await browser.newPage({ viewport: { width: 1700, height: 1050 }, de
 // the same chromium build crashes the renderer on <input> as in preview
 await page.addInitScript(() => {
   document.addEventListener('DOMContentLoaded', () =>
-    document.querySelectorAll('input').forEach(el => el.remove()));
+    document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; }));
 });
 await page.goto(url, { waitUntil: 'load' });
-await page.evaluate(() => document.body.classList.add('view-rig'));
+await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
 if (service) await page.evaluate(() => document.getElementById('svc-switch')
   ?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 // Assembly takes about ten seconds, then the machine powers up and plays the

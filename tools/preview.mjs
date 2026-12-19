@@ -68,7 +68,7 @@ page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 // page with a single field. We remove the console input before the first paint.
 await page.addInitScript(() => {
   document.addEventListener('DOMContentLoaded', () =>
-    document.querySelectorAll('input').forEach(el => el.remove()));
+    document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; }));
 });
 
 await page.goto(url, { waitUntil: 'load' });
@@ -78,7 +78,7 @@ await page.waitForFunction(
   () => !document.getElementById('rig')?.classList.contains('assembly'),
   null, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(500);
-if (view === 'rig') await page.evaluate(() => document.body.classList.add('view-rig'));
+if (view === 'rig') await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
 // service mode goes on through the real switch: a class set by hand would skip
 // everything the handler does (the console layout and the log)
 if (service) await page.evaluate(() => document.getElementById('svc-switch')?.dispatchEvent(

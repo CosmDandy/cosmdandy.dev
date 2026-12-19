@@ -51,11 +51,11 @@ async function freshRig() {
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   // То же поле, что крушит рендерер этой сборки chromium в behave.mjs.
   await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-    () => document.querySelectorAll('input').forEach(el => el.remove())));
+    () => document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; })));
   page.on('crash', () => console.error('!!! страница упала (crash)'));
   page.on('pageerror', e => console.error('!!! pageerror:', String(e)));
   await page.goto(url, { waitUntil: 'load' });
-  await page.evaluate(() => document.body.classList.add('view-rig'));
+  await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
   // Класс .assembly ставит не этот вызов, а IntersectionObserver где-то
   // следующим тиком (onRigShown в base.js) — сразу после add('view-rig') его
   // ещё может не быть. behave.mjs здесь же ждёт 900ms фиксированно; без этой
