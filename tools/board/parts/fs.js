@@ -20,8 +20,6 @@
   // their own. This part starts no short shared names like resolve/splitArgs,
   // so as not to collide with whatever the neighbours define.
 
-  let fsCurCwd = '/home/cosmdandy';   // cwd snapshot — needed by complete(), which has no ctx
-  let fsCurNv = {};
   const fsBoot = Date.now();          // the host "came up" — uptime is counted from here
 
   function fsFile(reader, opts) {
@@ -114,18 +112,23 @@
     try { return memPlan(ctx.nv).gb; } catch (e) { return installedGb; }
   }
 
+  function fsMemory(ctx) {
+    const dimm = ctx.HW.dimm || {};
+    const present = Math.max(0, (dimm.slots || 0) - fsDimmsOut());
+    // Система видит не то, что вставлено, а то, что ей оставила прошивка:
+    // зеркало и резервный ранг забирают половину, и MemTotal падает вдвое —
+    // ровно там же, где падает Usable Memory на экране Main.
+    const gb = fsMemUsableGb(ctx, present * (dimm.size_gb || 0));
+    const totalKB = gb * 1024 * 1024;
+    const freeKB = Math.round(totalKB * 0.13);
+    const buffKB = Math.round(totalKB * 0.02);
+    const cacheKB = Math.round(totalKB * 0.22);
+    return { totalKB, freeKB, buffKB, cacheKB };
+  }
+
   function fsProcMeminfo(ctx) {
     return function () {
-      const dimm = ctx.HW.dimm || {};
-      const present = Math.max(0, (dimm.slots || 0) - fsDimmsOut());
-      // Система видит не то, что вставлено, а то, что ей оставила прошивка:
-      // зеркало и резервный ранг забирают половину, и MemTotal падает вдвое —
-      // ровно там же, где падает Usable Memory на экране Main.
-      const gb = fsMemUsableGb(ctx, present * (dimm.size_gb || 0));
-      const totalKB = gb * 1024 * 1024;
-      const freeKB = Math.round(totalKB * 0.13);
-      const buffKB = Math.round(totalKB * 0.02);
-      const cacheKB = Math.round(totalKB * 0.22);
+      const { totalKB, freeKB, buffKB, cacheKB } = fsMemory(ctx);
       function row(name, kb) { return { t: (name + ':').padEnd(16) + String(kb).padStart(12) + ' kB' }; }
       return [
         row('MemTotal', totalKB),
@@ -144,14 +147,19 @@
     };
   }
 
+  function fsLoad(ctx) {
+    const n = Math.max(1, fsTotalLogical(ctx));
+    const fans = fsFansOut();
+    const base = 0.15 + fans * 0.08;
+    return { averages: [base, base * 0.9, base * 0.75].map(v => v.toFixed(2)),
+             running: fans ? 2 : 1, total: n * 2, last: 1000 + n };
+  }
+
   function fsProcLoadavg(ctx) {
     return function () {
       if (!state.powered) return [{ t: '0.00 0.00 0.00 0/1 1' }];
-      const n = Math.max(1, fsTotalLogical(ctx));
-      const base = 0.15 + fsFansOut() * 0.08;
-      const running = 1 + (fsFansOut() > 0 ? 1 : 0);
-      return [{ t: base.toFixed(2) + ' ' + (base * 0.9).toFixed(2) + ' ' + (base * 0.75).toFixed(2)
-                   + ' ' + running + '/' + (n * 2) + ' ' + (1000 + n) }];
+      const { averages, running, total, last } = fsLoad(ctx);
+      return [{ t: averages.join(' ') + ' ' + running + '/' + total + ' ' + last }];
     };
   }
 
@@ -377,7 +385,7 @@
   // ── /var/log ─────────────────────────────────────────────────────────
   function fsVarMessages() {
     return function () {
-      const kids = log ? Array.from(log.children) : [];
+      const kids = Array.from(activeShell.log.children);
       if (!kids.length) return [{ t: 'messages: пусто · лог обнулили командой clear', c: 'muted' }];
       return kids.map(function (el, i) {
         const cls = el.className || '';
@@ -390,7 +398,7 @@
 
   function fsVarDmesg(ctx) {
     return function () {
-      const kids = log ? Array.from(log.children) : [];
+      const kids = Array.from(activeShell.log.children);
       // POST prints on its own, unasked: so its output is the tail of the
       // log after the last typed command ("$ …"), not the whole history at
       // once.
@@ -553,23 +561,13 @@
              c: isDir ? 'ok' : '' };
   }
 
-  // Every command takes a fresh snapshot of cwd/nv for complete(), which by
-  // contract has no ctx — and only then builds the tree and does its work.
-  function fsWithState(fn) {
-    return function (ctx) {
-      fsCurCwd = ctx.cwd;
-      fsCurNv = ctx.nv || {};
-      return fn(ctx);
-    };
-  }
-
   function fsPathComplete(argv, i) {
     const partial = argv[i] || '';
     const slash = partial.lastIndexOf('/');
     const dirPart = slash >= 0 ? partial.slice(0, slash + 1) : '';
     const namePart = slash >= 0 ? partial.slice(slash + 1) : partial;
-    const root = fsBuildRoot({ nv: fsCurNv, HW: HW });
-    const path = fsResolve(dirPart || '.', fsCurCwd);
+    const root = fsBuildRoot({ nv: nvBag(), HW: HW });
+    const path = fsResolve(dirPart || '.', activeShell.cwd);
     const node = fsLookup(root, path);
     if (!node || node.type !== 'dir') return [];
     return Object.keys(node.kids).filter(function (n) { return n.indexOf(namePart) === 0; })
@@ -581,7 +579,7 @@
     name: 'ls', group: 'ФАЙЛЫ', brief: 'содержимое каталога', usage: 'ls [-l] [-a] [путь]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const parsed = fsSplitArgs(ctx.args, {});
       const target = parsed.rest[0] || ctx.cwd;
@@ -609,14 +607,14 @@
           .concat(names.map(function (n) { return fsLsLine(n, pick(n)); }));
       }
       return [{ t: names.join('  ') }];
-    }),
+    },
   });
 
   cmd({
     name: 'cd', group: 'ФАЙЛЫ', brief: 'сменить каталог', usage: 'cd [путь]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const target = ctx.args[0] || '~';
       const path = fsResolve(target, ctx.cwd);
@@ -624,20 +622,19 @@
       if (!node) return [{ t: 'cd: ' + target + ': No such file or directory', c: 'err' }];
       if (node.type !== 'dir') return [{ t: 'cd: ' + target + ': Not a directory', c: 'err' }];
       ctx.setCwd(path);
-      fsCurCwd = path;
       return [];
-    }),
+    },
   });
 
   cmd({
     name: 'pwd', group: 'ФАЙЛЫ', brief: 'текущий каталог', usage: 'pwd', needs: 'power',
-    run: fsWithState(function (ctx) { return [{ t: ctx.cwd }]; }),
+    run: function (ctx) { return [{ t: ctx.cwd }]; },
   });
 
   cmd({
     name: 'cat', group: 'ФАЙЛЫ', brief: 'вывести файл', usage: 'cat <файл...>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       if (!ctx.args.length) return ctx.stdin || [];
       const root = fsBuildRoot(ctx);
       let out = [];
@@ -648,14 +645,14 @@
         out = out.concat(node.read());
       });
       return out;
-    }),
+    },
   });
 
   // head and tail are one and the same filter, only the end they take
   // differs: as pipeline filters they cut ctx.stdin, as file commands the
   // lines read out of the tree.
   function fsHeadTail(fromEnd) {
-    return fsWithState(function (ctx) {
+    return function (ctx) {
       const label = fromEnd ? 'tail' : 'head';
       const parsed = fsSplitArgs(ctx.args, { n: true });
       const n = parsed.flags.n ? Number(parsed.flags.n) : 10;
@@ -671,7 +668,7 @@
         lines = node.read();
       }
       return fromEnd ? lines.slice(-n) : lines.slice(0, n);
-    });
+    };
   }
   cmd({
     name: 'head', group: 'ФАЙЛЫ', brief: 'первые строки', usage: 'head [-n N] <файл>', needs: 'power',
@@ -686,7 +683,7 @@
     name: 'grep', group: 'ФАЙЛЫ', brief: 'фильтр по подстроке', usage: 'grep [-i] [-v] [-c] <шаблон> [файл]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, {});
       const pattern = parsed.rest[0];
       if (!pattern) return [{ t: 'grep: нужен шаблон', c: 'err' }];
@@ -715,13 +712,13 @@
       }
       const matched = lines.filter(function (l) { return parsed.flags.v ? !hit(l) : hit(l); });
       return parsed.flags.c ? [{ t: String(matched.length) }] : matched;
-    }),
+    },
   });
 
   cmd({
     name: 'wc', group: 'ФАЙЛЫ', brief: 'подсчёт строк', usage: 'wc -l [файл]', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, {});
       if (ctx.stdin) return [{ t: String(ctx.stdin.length).padStart(7) }];
       if (!parsed.rest.length) return [{ t: 'wc: нужен файл, если нет ввода по конвейеру', c: 'err' }];
@@ -730,13 +727,13 @@
       if (!node) return [{ t: 'wc: ' + parsed.rest[0] + ': No such file or directory', c: 'err' }];
       if (node.type === 'dir') return [{ t: 'wc: ' + parsed.rest[0] + ': Is a directory', c: 'err' }];
       return [{ t: String(node.read().length).padStart(7) + ' ' + parsed.rest[0] }];
-    }),
+    },
   });
 
   cmd({
     name: 'find', group: 'ФАЙЛЫ', brief: 'поиск по дереву', usage: 'find [путь] -name <шаблон>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, { name: true });
       if (!parsed.flags.name) return [{ t: 'find: нужен -name <шаблон>', c: 'err' }];
       const start = parsed.rest[0] || ctx.cwd;
@@ -764,18 +761,18 @@
         }
       })(node, startPath);
       return out;
-    }),
+    },
   });
 
   cmd({
     name: 'echo', group: 'ФАЙЛЫ', brief: 'напечатать строку', usage: 'echo <текст>', needs: 'power',
-    run: fsWithState(function (ctx) { return [{ t: ctx.args.join(' ') }]; }),
+    run: function (ctx) { return [{ t: ctx.args.join(' ') }]; },
   });
 
   cmd({
     name: 'file', group: 'ФАЙЛЫ', brief: 'тип содержимого', usage: 'file <путь...>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       if (!ctx.args.length) return [{ t: 'file: нужен путь', c: 'err' }];
       const root = fsBuildRoot(ctx);
       return ctx.args.map(function (a) {
@@ -787,13 +784,13 @@
         const lines = node.read();
         return lines.length ? { t: a + ': ASCII text' } : { t: a + ': empty' };
       });
-    }),
+    },
   });
 
   cmd({
     name: 'tree', group: 'ФАЙЛЫ', brief: 'дерево каталога', usage: 'tree [путь]', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const start = ctx.args[0] || ctx.cwd;
       const path = fsResolve(start, ctx.cwd);
@@ -814,5 +811,5 @@
       })(node, '');
       out.push({ t: '' }, { t: dirs + ' directories, ' + files + ' files', c: 'muted' });
       return out;
-    }),
+    },
   });

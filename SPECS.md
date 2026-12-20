@@ -185,11 +185,12 @@ three files" rule does not apply to them. They lie in `parts/`, are wired in
 by `@part: name` markers and may consist of a single file:
 
 ```
-parts/term.js    shell core: command registry, lexer, pipeline, history, Tab
-parts/term.css   the completion hint
+parts/term.js    terminal windows, command registry, lexer, pipeline, history, Tab
+parts/term.css   service dock, terminal windows and completion hints
+parts/top.js     in-terminal process monitor
 parts/hw.js      hardware commands: they also compute the sensor readings
 parts/fs.js      the file system and the file commands
-parts/screen.js  the full-screen layer: POST, BIOS Setup, top
+parts/screen.js  the machine screen: POST, BIOS Setup
 ```
 
 The order of insertion is the order of execution: `term` creates the registry,
@@ -210,11 +211,11 @@ cmd({ name: 'sensors', group: 'СОСТОЯНИЕ', brief: 'температур
 
 ### The full-screen layer
 
-`parts/screen.js` raises one `<dialog>` over the machine in three modes: the
-self-test at power-on, BIOS Setup and `top`. `showModal()` moves it into the
-top layer and makes the rest of the tree inert — otherwise `Enter` and `Space`
-would keep pressing the buttons of the schematic under the layer. While the
-layer is open, the schematic is paused by the `dormant` class.
+The machine screen covers the board during the power-on self-test and BIOS
+Setup. The rest of the interface is inert and the schematic is paused by the
+`dormant` class. The `top` command instead runs inside the active terminal,
+leaving the board and other terminals interactive. Press `q`, Esc or Ctrl+C
+to return to the prompt.
 
 Setup is entered by `Enter` or `F2` during the self-test and by `F2` at idle;
 on a mac the top row of keys is given to brightness, so `F2` alone is not
@@ -226,10 +227,10 @@ There is **not a single `<input>`** inside the layer — this chromium build
 crashes the renderer on any input field, and the BMC address is edited by
 typing right in the table row.
 
-The terminal cannot be checked by typing into a field — the chromium build in
-the container crashes the renderer on any `<input>`, and the tools remove the
-fields before painting. For that there is the `window.__rig` handle: `exec`,
-`complete`, `ghost`, `cwd`.
+Use `+` or `term` to open another shell (up to three). Each has its own working
+directory, input, history and output. Select a window or its dock button to
+focus it. When maximized, switch shells using the tabs in the title bar. `exit` closes the focused shell and leaves service mode when the
+last one closes. The `window.__rig` test handle targets the focused shell.
 
 ### What must not be edited on its own
 

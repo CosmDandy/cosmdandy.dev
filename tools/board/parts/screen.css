@@ -1,4 +1,4 @@
-/* Screen of the machine: POST → BIOS Setup → top.
+/* Screen of the machine: POST → BIOS Setup.
  *
  * This is the service cover turned into a display. The panel sits in the
  * board's own box, leans into the same plane as the chassis and arrives from
@@ -294,56 +294,6 @@
   color: #000;
   font-size: 0.8em;
   letter-spacing: 0.02em;
-}
-
-/* ── top ──────────────────────────────────────────────────────────────── */
-.crt-top {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  padding: 4cqh 4cqw;
-  display: flex;
-  flex-direction: column;
-  gap: 3cqh;
-}
-.crt-top-head {
-  color: var(--crt-head);
-  font-size: clamp(9px, 1.6cqw, 16px);
-  white-space: pre-wrap;
-}
-.crt-top-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16cqw, 1fr));
-  gap: 2cqw;
-  align-content: start;
-}
-.crt-top-card {
-  border: 1px solid var(--crt-dim);
-  border-radius: 6px;
-  padding: 1.6cqh 1.8cqw;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.crt-top-label {
-  color: var(--crt-dim);
-  font-size: 0.75em;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.crt-top-value {
-  color: var(--crt-cyan);
-  font-size: clamp(16px, 3.6cqw, 38px);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.crt-top-value.warn { color: var(--crt-amber); }
-.crt-top-spark { width: 100%; height: 6cqh; display: block; }
-.crt-top-hint {
-  color: var(--crt-dim);
-  font-size: 0.75em;
-  text-align: center;
 }
 
 /* ── Накладки ─────────────────────────────────────────────────────────── */

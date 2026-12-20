@@ -1,4 +1,4 @@
-  // ── Screen of the machine: POST → BIOS Setup → top ──────────────────────
+  // ── Screen of the machine: POST → BIOS Setup ──────────────────────
   // The screen is the service cover turned into a display: a panel the size of
   // the board that slides in from above. It used to be a <dialog> opened with
   // showModal(), which bought two things at once — the top layer and an inert
@@ -12,7 +12,7 @@
   // is the first line of defence; the second is the capture-phase keydown on
   // document below, which catches anything that still tries to get through.
   //
-  // Three modes share one piece of markup, the panes hide behind each other
+  // Two modes share one piece of markup, the panes hide behind each other
   // with the hidden attribute. Поверх любого из них поднимается накладка —
   // рамка подтверждения, меню загрузки, окно помощи, запрос пароля. Накладка
   // одна на всех, и разбирается по overlay.kind: заведи мы флаг на каждую, к
@@ -34,9 +34,6 @@
   const setupHelpEl = document.getElementById('crt-setup-help');
   const setupNoteEl = document.getElementById('crt-setup-note');
   const setupKeysEl = document.getElementById('crt-setup-keys');
-  const topPane = document.getElementById('crt-top');
-  const topHeadEl = document.getElementById('crt-top-head');
-  const topGridEl = document.getElementById('crt-top-grid');
   const overlayEl = document.getElementById('crt-overlay');
   const overlayTitleEl = document.getElementById('crt-overlay-title');
   const overlayBodyEl = document.getElementById('crt-overlay-body');
@@ -75,7 +72,6 @@
     crt.dataset.mode = mode;
     postPane.hidden = mode !== 'post';
     setupPane.hidden = mode !== 'setup';
-    topPane.hidden = mode !== 'top';
     crt.classList.add('on');
     crt.setAttribute('aria-hidden', 'false');
     // Пока экран поднят, подписей узлов нет: монитор занимает ровно то место,
@@ -108,7 +104,6 @@
     crtReturn?.focus({ preventScroll: true });
     crtReturn = null;
     dormancy();
-    closeTop();
   }
 
   // The screen takes focus, so it needs to be focusable — but only as a
@@ -127,7 +122,7 @@
     }
   });
 
-  // One handler for all three modes: the dispatcher looks at dataset.mode
+  // One handler for both modes: the dispatcher looks at dataset.mode
   // instead of breeding a listener per openXxx() — that way, on a switch from
   // post to setup inside one already open dialog, there is no guessing how
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
@@ -138,7 +133,6 @@
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
     else if (mode === 'setup') handleSetupKey(e);
-    else if (mode === 'top') handleTopKey(e);
   }, true);
 
   // F2 lives outside the self-test as well. On a real machine it is caught in
@@ -1678,116 +1672,6 @@
     return rows;
   }
 
-  // ── top ──────────────────────────────────────────────────────────────────
-  // Five metrics — the same ones that used to live in the gauges on the side;
-  // metric(key) is now computed once in parts/hw.js, and cpuState/dimmState/
-  // upSeconds for the header come from there too, so as not to start a second
-  // way of computing the same thing. The history is kept in a canvas rather
-  // than in hundreds of <div> bars: one repaint a second instead of shifting
-  // half a thousand DOM nodes in that same tick.
-  const TOP_KEYS = ['cpu', 'temp', 'net', 'iops', 'power'];
-  const TOP_LABELS = { cpu: 'CPU', temp: 'TEMP', net: 'NET', iops: 'IOPS', power: 'POWER' };
-  const topHistory = { cpu: [], temp: [], net: [], iops: [], power: [] };
-  let topTimer = null;
-
-  function buildTopGrid() {
-    topGridEl.innerHTML = '';
-    TOP_KEYS.forEach(function (k) {
-      const card = document.createElement('div');
-      card.className = 'crt-top-card';
-      const label = document.createElement('div');
-      label.className = 'crt-top-label';
-      label.textContent = TOP_LABELS[k];
-      const value = document.createElement('div');
-      value.className = 'crt-top-value';
-      value.id = 'crt-top-v-' + k;
-      value.textContent = '—';
-      const canvas = document.createElement('canvas');
-      canvas.className = 'crt-top-spark';
-      canvas.id = 'crt-top-c-' + k;
-      canvas.width = 240;
-      canvas.height = 48;
-      card.appendChild(label);
-      card.appendChild(value);
-      card.appendChild(canvas);
-      topGridEl.appendChild(card);
-    });
-  }
-
-  function drawSpark(canvas, hist) {
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width, h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-    if (hist.length < 2) return;
-    const max = Math.max.apply(null, hist) || 1;
-    ctx.beginPath();
-    hist.forEach(function (v, i) {
-      const x = (i / (hist.length - 1)) * w;
-      const y = h - Math.min(1, v / max) * (h - 2) - 1;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = '#2aa198';   // the same solarized cyan as --cyan on .rig
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  function topHeadline() {
-    const now = new Date();
-    const pad = function (n) { return String(n).padStart(2, '0'); };
-    const upSec = state.powered ? upSeconds() : 0;
-    const upH = Math.floor(upSec / 3600), upM = Math.floor((upSec % 3600) / 60);
-    const cpu = cpuState(nv);
-    const cpuLoad = metric('cpu').v / 100;
-    const load = (cpuLoad * cpu.sockets * (cpu.smt ? 2 : 1)).toFixed(2);
-    const running = Math.max(1, Math.round(cpuLoad * 8));
-    const dimm = dimmState();
-    const mem = memPlan();
-    const memUsedGiB = Math.round(mem.gb * (0.12 + cpuLoad * 0.35));
-    return [
-      'top - ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds())
-        + '   up ' + upH + 'h ' + upM + 'm   load average: ' + load + ', ' + load + ', ' + load,
-      'Tasks: ' + cpu.threads + ' total, ' + running + ' running, ' + Math.max(0, cpu.threads - running) + ' sleeping',
-      'Mem: ' + memUsedGiB + ' / ' + mem.gb + ' GiB   ' + cpu.sockets + '/' + HW.cpu.n + ' sockets   '
-        + dimm.in + '/' + dimm.total + ' dimms',
-    ].join('\n');
-  }
-
-  function renderTop() {
-    topHeadEl.textContent = topHeadline();
-    TOP_KEYS.forEach(function (k) {
-      const m = metric(k);
-      const hist = topHistory[k];
-      hist.push(m.v);
-      if (hist.length > 120) hist.shift();
-      const valueEl = document.getElementById('crt-top-v-' + k);
-      if (valueEl) {
-        valueEl.textContent = m.text;
-        valueEl.classList.toggle('warn', !!m.warn);
-      }
-      drawSpark(document.getElementById('crt-top-c-' + k), hist);
-    });
-  }
-
-  function openTop() {
-    buildTopGrid();
-    openCrt('top');
-    renderTop();
-    if (topTimer) window.clearInterval(topTimer);
-    topTimer = window.setInterval(renderTop, 1000);   // exactly once a second, not rAF
-  }
-
-  function closeTop() {
-    if (topTimer) { window.clearInterval(topTimer); topTimer = null; }
-  }
-
-  function handleTopKey(e) {
-    if (e.key === 'q' || e.key === 'Q' || e.key === 'Escape' || (e.ctrlKey && (e.key === 'c' || e.key === 'C'))) {
-      e.preventDefault();
-      closeCrt();
-    }
-  }
-
   // ── Terminal commands ─────────────────────────────────────────────────
   cmd({
     name: 'bios', group: 'ПРОШИВКА', brief: 'открыть BIOS Setup', usage: 'bios [dump]',
@@ -1797,11 +1681,6 @@
       requestSetup();
       return [];
     },
-  });
-
-  cmd({
-    name: 'top', group: 'СОСТОЯНИЕ', brief: 'нагрузка машины', sink: true, needs: 'power',
-    run: function () { openTop(); return []; },
   });
 
   cmd({

@@ -10,7 +10,6 @@
  */
 (function () {
   const rig = document.getElementById('rig');
-  const log = document.getElementById('log');
   const chassis = document.getElementById('chassis');
   // Поле, по которому машину возят в режиме лупы: прокрутка своя, и
   // приближение считает координаты от него.
@@ -433,7 +432,7 @@
   });
 
   // ── Console ────────────────────────────────────────────────────────────
-  function line(text, cls) {
+  function line(text, cls, log = activeShell.log) {
     const d = document.createElement('div');
     d.className = cls || '';
     d.textContent = text;
@@ -507,7 +506,6 @@
           if (signal.aborted) return;
           paintTimeline(revPos);
           revisionStatus.textContent = 'Could not load ' + v.sha;
-          line(revisionStatus.textContent, 'err');
           return;
         } finally {
           if (!signal.aborted) chassis.classList.remove('loading');
@@ -522,7 +520,7 @@
     board = next;
     rig.classList.toggle('archive', !live);
     revPos = i;
-    line('checkout ' + v.sha + ' · ' + v.subject, live ? 'ok' : 'muted');
+    syncTerminals();
   }
 
   async function initTimeline() {
@@ -537,7 +535,6 @@
       revs = index;
     } catch (err) {
       revisionStatus.textContent = 'Board history is unavailable.';
-      line(revisionStatus.textContent, 'err');
       return;
     } finally {
       timeline.removeAttribute('aria-busy');
@@ -587,8 +584,8 @@
     if (item) showRev(Number(item.dataset.rev));
   });
   document.addEventListener('keydown', function (e) {
-    if (timeline.hidden || !revs.length || screenOpen() || terminal.classList.contains('maximized')) return;
-    if (e.target.closest('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (timeline.hidden || !revs.length || screenOpen() || activeShell.terminal.classList.contains('maximized')) return;
+    if (e.target.closest('.rig-side, input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
     const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key];
     if (!delta) return;
     e.preventDefault();
@@ -716,8 +713,8 @@
     rig.classList.toggle('blackout', down);
     // Консоль — это SOL к BMC, а BMC питается от той же дежурки. Обесточили
     // машину — набирать команды стало некуда и некому.
-    const promptField = document.getElementById('prompt');
-    if (promptField) promptField.disabled = down;
+    for (const shell of shells) shell.prompt.disabled = down;
+    syncTerminals();
     if (down) {
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
@@ -786,12 +783,22 @@
 
   // ── Uptime ─────────────────────────────────────────────────────────────
   let t0 = Date.now();
-  const uptimeEl = document.getElementById('uptime');
 
   function tick() {
-    if (!rig.classList.contains('on')) { uptimeEl.textContent = '--:--'; return; }
-    const s = Math.floor((Date.now() - t0) / 1000);
-    uptimeEl.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    const on = rig.classList.contains('on');
+    const s = upSeconds();
+    const time = on ? String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : '--:--';
+    let sample;
+    for (const shell of shells) {
+      shell.uptime.textContent = time;
+      if (shell.monitor.hidden) continue;
+      if (!on) closeTop(shell);
+      else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
+               !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
+        sample ||= topSample();
+        renderTop(shell.monitor, sample);
+      }
+    }
   }
 
   // ── Service mode ───────────────────────────────────────────────────────
@@ -825,15 +832,14 @@
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
+    serviceTools.inert = !on || screenOpen();
+    if (on && !rig.classList.contains('zoom')) startTerminals();
     line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
-    if (on) {
-      if (!rig.classList.contains('zoom')) showTerminal(true);
-      return;
-    }
+    if (on) return;
+    gesture = null;
     if (!timeline.hidden) setHistory(false);
     layersButton.setAttribute('aria-expanded', 'false');
-    maximizeTerminal(false);
     // The diagnostics panel does not slide out by itself: in service mode it
     // is not always wanted, and it takes up a lot of room. Closing it on the
     // way out is another matter: outside service mode there is no reason for
@@ -879,7 +885,8 @@
     if (e.key !== 'Escape') return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
-    if (e.target === promptInput && ghostRest.textContent) return;
+    const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
+    if (e.target === monitor || (e.target === promptInput && ghostRest.textContent)) return;
     if (rig.classList.contains('zoom')) setZoom(false);
     else if (terminal.classList.contains('maximized')) maximizeTerminal(false);
     else if (!timeline.hidden) {
@@ -1342,6 +1349,8 @@
   // @part: hw
 
   // @part: fs
+
+  // @part: top
 
   // @part: screen
 
