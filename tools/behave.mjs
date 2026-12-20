@@ -1466,6 +1466,49 @@ check('leaving inspection restores the live board and closes service tools',
       !(await rigHas('archive')) && await menu.isHidden() && await term.isHidden(), 'service');
 await p6.close();
 
+const clockPage = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+clockPage.on('pageerror', e => errors.push(String(e)));
+await clockPage.addInitScript(hideInputs);
+const boot = Date.UTC(2026, 0, 1);
+await clockPage.clock.setFixedTime(boot);
+await clockPage.goto(url);
+await clockPage.locator('#rig.ready.on #board').waitFor();
+const contacts = await clockPage.evaluate(() => ({
+  labels: [...document.querySelectorAll('a.callout')].map(a => a.dataset.for).sort(),
+  lid: document.getElementById('lid').textContent.includes('Twitter'),
+  ports: [...document.querySelectorAll('[data-unit="eth"] [data-href]')].map(el => el.dataset.href),
+  home: window.__rig.exec('cat /home/cosmdandy/links.txt').map(r => r.t.split(' ')[0]).sort(),
+}));
+check('board, lid and home directory only advertise current contacts',
+      contacts.labels.join() === 'bmc,cpu,dimm,eth,hdd,ocp' && !contacts.lid && contacts.ports.join() === '/tg/' &&
+      contacts.home.join() === 'blog,cv,email,github,linkedin,telegram', JSON.stringify(contacts));
+await clockPage.clock.setFixedTime(boot + 1584 * 60000 + 5200);
+await clockPage.reload();
+await clockPage.locator('#rig.ready.on #svc-switch').click();
+const clockCmd = cmd => clockPage.evaluate(s => window.__rig.exec(s).map(r => r.t).join('\n'), cmd);
+const headerTime = () => clockPage.locator('#uptime').textContent();
+const elapsed = '1d 02:24:05';
+const reported = await clockCmd('uptime');
+const proc = await clockCmd('cat /proc/uptime');
+await clockPage.locator('#terminal').evaluate(el => { el.style.width = '360px'; });
+await clockCmd('top');
+const clockTop = clockPage.locator('.terminal-top');
+const summary = await clockTop.locator('span').first().textContent();
+check('day-long uptime fits a minimum-width monitor',
+      await clockTop.evaluate(el => el.scrollWidth <= el.clientWidth), summary.split('\n')[0]);
+check('uptime survives reload and agrees across the header, top, uptime and proc',
+      await headerTime() === elapsed && reported.includes('up ' + elapsed) && summary.includes('up ' + elapsed) &&
+      proc.startsWith('95045.20 '), JSON.stringify([await headerTime(), reported, summary.split('\n')[0], proc]));
+await clockPage.keyboard.press('q');
+await clockCmd('power off');
+check('standby stops the uptime clock', await headerTime() === '--:--:--' &&
+      (await clockCmd('uptime')).startsWith('standby'), await headerTime());
+await clockPage.clock.setFixedTime(boot + 1585 * 60000);
+await clockCmd('power on');
+check('power on resets both uptime and proc', await headerTime() === '00:00:00' &&
+      await clockCmd('cat /proc/uptime') === '0.00 0.00', await headerTime());
+await clockPage.close();
+
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);
 if (errors.length) console.log(`  ERRORS: ${errors.slice(0, 2).join(' | ')}`);

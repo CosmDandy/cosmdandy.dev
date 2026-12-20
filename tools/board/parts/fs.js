@@ -20,8 +20,6 @@
   // their own. This part starts no short shared names like resolve/splitArgs,
   // so as not to collide with whatever the neighbours define.
 
-  const fsBoot = Date.now();          // the host "came up" — uptime is counted from here
-
   function fsFile(reader, opts) {
     opts = opts || {};
     return { type: 'file', mode: opts.mode || '-rw-r--r--',
@@ -142,7 +140,7 @@
 
   function fsProcUptime() {
     return function () {
-      const sec = state.powered ? (Date.now() - fsBoot) / 1000 : 0;
+      const sec = upSeconds();
       return [{ t: sec.toFixed(2) + ' ' + (sec * 0.62).toFixed(2) }];
     };
   }
@@ -448,7 +446,6 @@
           { t: 'cv         https://cv.cosmdandy.dev' },
           { t: 'linkedin   https://linkedin.com/in/cosmdandy' },
           { t: 'telegram   https://cosmdandy.dev/tg/' },
-          { t: 'x          https://x.com/cosmdandy' },
           { t: 'email      i@cosmdandy.dev' },
         ];
       }, opts),

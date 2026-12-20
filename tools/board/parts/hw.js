@@ -95,7 +95,14 @@
   }
 
   function upSeconds() {
-    return Math.floor((Date.now() - (state.bootAt || t0)) / 1000);
+    return state.powered ? Math.max(0, Date.now() - state.bootAt) / 1000 : 0;
+  }
+
+  function formatUptime(seconds) {
+    const days = Math.floor(seconds / 86400);
+    const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
+      .map(n => String(n).padStart(2, '0')).join(':');
+    return (days ? days + 'd ' : '') + clock;
   }
 
   // ── Event log ──────────────────────────────────────────────────────────
@@ -359,8 +366,7 @@
     name: 'uptime', group: 'СОСТОЯНИЕ', brief: 'сколько работает хост', usage: 'uptime',
     run: function () {
       if (!state.powered) return [{ t: 'standby · хост выключен', c: 'muted' }];
-      const s = upSeconds();
-      return [{ t: 'up ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' sec · 1 user', c: 'ok' }];
+      return [{ t: 'up ' + formatUptime(upSeconds()) + ' · 1 user', c: 'ok' }];
     },
   });
 

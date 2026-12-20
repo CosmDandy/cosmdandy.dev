@@ -19,13 +19,6 @@ not holes in the wall.
 вовсе: гнёзда висели в воздухе скруглёнными коробочками. Лист сплошной,
 окна пробиты ровно по торцам разъёмов, между окнами сталь дырявят сотами —
 машина дышит спереди назад, и выходит воздух именно здесь.
-
-The three callouts of this block — Telegram, Twitter and mail — are the
-tightest on the drawing: the jacks sit inside one module, while the labels
-are four times larger than the jacks. That is why the labels are spread wider
-apart in height than the sockets themselves, and each reaches its own jack
-with a line. While they stood strictly opposite the sockets, the three
-callouts stuck together into one plate and the address could not be read.
 """
 
 # Own rectangle: the build checks that the block did not leave it. The block
@@ -331,11 +324,6 @@ def render(cv):
     # машина жива, — прятать её под плашкой нельзя.
     cv.callouts.append((X_IO - 30, 385, X_IO - 8, jack_mid(0), "Telegram", "end",
                         "/tg/", "eth", "написать", "telegram"))
-    # Ниже марки изготовителя: строка COSMDANDY на текстолите — самое крупное,
-    # что на плате написано, и закрывать её плашкой значит прятать подпись
-    # автора под ссылкой на его же профиль.
-    cv.callouts.append((X_IO - 30, 560, X_IO - 8, jack_mid(1), "Twitter", "end",
-                        "https://x.com/cosmdandy", "tw", "мысли", "twitter"))
     cv.callouts.append((X_IO - 30, 670, X_IO - 8, jack_mid(2), "Email", "end",
                         "mailto:i@cosmdandy.dev", "bmc", "i@cosmdandy.dev", "email"))
 
@@ -382,9 +370,6 @@ def render(cv):
            + ''.join(enet)
            + '</g>')
 
-    # Два гигабитных гнезда — две разные ссылки. Общая группа остаётся: пара
-    # распаяна одним узлом и подписана одной строкой, но горит и открывается
-    # каждое своё, поэтому unit вложен в группу, а не наоборот.
     def jack(k, salt, seed, aux=False):
         """Гнездо целиком: кожух, розетка и её лампы. Без обёртки узла —
         гигабитная пара живёт в одной группе, порт управления в своей."""
@@ -404,9 +389,7 @@ def render(cv):
     <g class="unit" data-group="eth" data-href="/tg/">
       <g class="body">{jack(0, 4, 6)}</g>
     </g>
-    <g class="unit" data-group="tw" data-href="https://x.com/cosmdandy">
-      <g class="body">{jack(1, 7, 11)}</g>
-    </g>
+    {jack(1, 7, 11)}
   </g>
 </g>''')
 

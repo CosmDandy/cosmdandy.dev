@@ -1772,12 +1772,10 @@
   boardActivity();
 
   // ── Uptime ─────────────────────────────────────────────────────────────
-  let t0 = Date.now();
-
   function tick() {
     const on = rig.classList.contains('on');
     const s = upSeconds();
-    const time = on ? String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : '--:--';
+    const time = on ? formatUptime(s) : '--:--:--';
     let sample;
     for (const shell of shells) {
       shell.uptime.textContent = time;
@@ -1785,8 +1783,8 @@
       if (!on) closeTop(shell);
       else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
                !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
-        sample ||= topSample();
-        renderTop(shell.monitor, sample);
+        sample ||= topSample(s);
+        renderTop(shell.monitor, sample, time);
       }
     }
   }
@@ -3212,7 +3210,14 @@
   }
 
   function upSeconds() {
-    return Math.floor((Date.now() - (state.bootAt || t0)) / 1000);
+    return state.powered ? Math.max(0, Date.now() - state.bootAt) / 1000 : 0;
+  }
+
+  function formatUptime(seconds) {
+    const days = Math.floor(seconds / 86400);
+    const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60]
+      .map(n => String(n).padStart(2, '0')).join(':');
+    return (days ? days + 'd ' : '') + clock;
   }
 
   // ── Event log ──────────────────────────────────────────────────────────
@@ -3476,8 +3481,7 @@
     name: 'uptime', group: 'СОСТОЯНИЕ', brief: 'сколько работает хост', usage: 'uptime',
     run: function () {
       if (!state.powered) return [{ t: 'standby · хост выключен', c: 'muted' }];
-      const s = upSeconds();
-      return [{ t: 'up ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' sec · 1 user', c: 'ok' }];
+      return [{ t: 'up ' + formatUptime(upSeconds()) + ' · 1 user', c: 'ok' }];
     },
   });
 
@@ -3606,8 +3610,6 @@
   // their own. This part starts no short shared names like resolve/splitArgs,
   // so as not to collide with whatever the neighbours define.
 
-  const fsBoot = Date.now();          // the host "came up" — uptime is counted from here
-
   function fsFile(reader, opts) {
     opts = opts || {};
     return { type: 'file', mode: opts.mode || '-rw-r--r--',
@@ -3728,7 +3730,7 @@
 
   function fsProcUptime() {
     return function () {
-      const sec = state.powered ? (Date.now() - fsBoot) / 1000 : 0;
+      const sec = upSeconds();
       return [{ t: sec.toFixed(2) + ' ' + (sec * 0.62).toFixed(2) }];
     };
   }
@@ -4034,7 +4036,6 @@
           { t: 'cv         https://cv.cosmdandy.dev' },
           { t: 'linkedin   https://linkedin.com/in/cosmdandy' },
           { t: 'telegram   https://cosmdandy.dev/tg/' },
-          { t: 'x          https://x.com/cosmdandy' },
           { t: 'email      i@cosmdandy.dev' },
         ];
       }, opts),
@@ -4422,12 +4423,11 @@
     [17, 'root', 'migration/0', 0, 0],
   ];
 
-  function topSample() {
+  function topSample(up) {
     const ctx = { HW, nv: nvBag() };
     const cpu = metric('cpu').v;
     const mem = fsMemory(ctx);
     const load = fsLoad(ctx);
-    const up = upSeconds();
     const rows = topProcesses.map(([pid, user, name, share, res]) => ({
       pid, user, name, res, cpu: cpu * share, seconds: up * share * 0.4, state: 'S',
     }));
@@ -4440,10 +4440,10 @@
       }
     }
     rows.sort((a, b) => b.cpu - a.cpu || a.pid - b.pid);
-    return { cpu, mem, load, up, rows };
+    return { cpu, mem, load, rows };
   }
 
-  function renderTop(monitor, { cpu, mem, load, up, rows }) {
+  function renderTop(monitor, { cpu, mem, load, rows }, uptime) {
     const width = monitor.clientWidth;
     const narrow = width < 500;
     const wide = width >= 735;
@@ -4451,14 +4451,14 @@
     const gb = kb => (kb / 1048576).toFixed(1);
     const { totalKB, freeKB, buffKB, cacheKB } = mem;
     const used = totalKB - freeKB - buffKB - cacheKB;
-    const clock = new Date().toTimeString().slice(0, 8);
-    const uptime = Math.floor(up / 3600) + ':' + pad(Math.floor(up / 60) % 60);
+    const clock = width < 400 ? '' : new Date().toTimeString().slice(0, 8) + ' ';
     const users = shells.length + (shells.length === 1 ? ' user' : ' users');
+    const loadLabel = width < 540 ? ' load: ' : ', ' + users + ', load average: ';
     const running = Math.max(load.running, rows.filter(p => p.state === 'R').length);
     const tasks = Math.max(load.total, rows.length);
     const [summary, header, list] = monitor.children;
     summary.textContent = [
-      'top - ' + clock + ' up ' + uptime + (narrow ? ' load: ' : ', ' + users + ', load average: ') + load.averages.join(', '),
+      'top - ' + clock + 'up ' + uptime + loadLabel + load.averages.join(', '),
       'Tasks: ' + tasks + ' total, ' + running + ' running, ' + (tasks - running) + ' sleeping' + (narrow ? '' : ', 0 stopped, 0 zombie'),
       '%Cpu(s): ' + (cpu * 0.8).toFixed(1) + ' us, ' + (cpu * 0.2).toFixed(1) + ' sy, ' + (narrow ? '' : '0.0 ni, ') +
         (100 - cpu).toFixed(1) + ' id' + (wide ? ', 0.0 wa, 0.0 hi, 0.0 si, 0.0 st' : ''),
@@ -4474,7 +4474,9 @@
     header.textContent = columns('PID', 'USER', extraHeader, 'S', '%CPU', '%MEM', 'TIME+', 'COMMAND');
     list.textContent = rows.map(p => {
       const ticks = Math.floor(p.seconds * 100);
-      const time = Math.floor(ticks / 6000) + ':' + pad(Math.floor(ticks / 100) % 60) + '.' + pad(ticks % 100);
+      const minutes = Math.floor(ticks / 6000);
+      const time = minutes >= 100 ? Math.floor(minutes / 60) + 'h' + pad(minutes % 60) + 'm'
+        : minutes + ':' + pad(Math.floor(ticks / 100) % 60) + '.' + pad(ticks % 100);
       const memory = totalKB ? p.res * 100 / totalKB : 0;
       const extra = ' 20  0' + (wide ? field(p.res * 4, 7) + field(p.res, 6) + field(Math.floor(p.res / 4), 6) : field(p.res, 6));
       const length = narrow ? 9 : wide ? 15 : 13;
@@ -6214,6 +6216,10 @@
 
   // ── Start-up ───────────────────────────────────────────────────────────
   const first = !state.visited;
+  const restoredAt = Date.now();
+  if (state.powered && (!Number.isSafeInteger(state.bootAt) || state.bootAt <= 0 || state.bootAt > restoredAt)) {
+    state.bootAt = restoredAt;
+  }
   state.visited = true; save();
 
   // The cover. A visitor should not have to guess that it needs taking off:

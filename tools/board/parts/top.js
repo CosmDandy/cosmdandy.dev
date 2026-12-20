@@ -20,12 +20,11 @@
     [17, 'root', 'migration/0', 0, 0],
   ];
 
-  function topSample() {
+  function topSample(up) {
     const ctx = { HW, nv: nvBag() };
     const cpu = metric('cpu').v;
     const mem = fsMemory(ctx);
     const load = fsLoad(ctx);
-    const up = upSeconds();
     const rows = topProcesses.map(([pid, user, name, share, res]) => ({
       pid, user, name, res, cpu: cpu * share, seconds: up * share * 0.4, state: 'S',
     }));
@@ -38,10 +37,10 @@
       }
     }
     rows.sort((a, b) => b.cpu - a.cpu || a.pid - b.pid);
-    return { cpu, mem, load, up, rows };
+    return { cpu, mem, load, rows };
   }
 
-  function renderTop(monitor, { cpu, mem, load, up, rows }) {
+  function renderTop(monitor, { cpu, mem, load, rows }, uptime) {
     const width = monitor.clientWidth;
     const narrow = width < 500;
     const wide = width >= 735;
@@ -49,14 +48,14 @@
     const gb = kb => (kb / 1048576).toFixed(1);
     const { totalKB, freeKB, buffKB, cacheKB } = mem;
     const used = totalKB - freeKB - buffKB - cacheKB;
-    const clock = new Date().toTimeString().slice(0, 8);
-    const uptime = Math.floor(up / 3600) + ':' + pad(Math.floor(up / 60) % 60);
+    const clock = width < 400 ? '' : new Date().toTimeString().slice(0, 8) + ' ';
     const users = shells.length + (shells.length === 1 ? ' user' : ' users');
+    const loadLabel = width < 540 ? ' load: ' : ', ' + users + ', load average: ';
     const running = Math.max(load.running, rows.filter(p => p.state === 'R').length);
     const tasks = Math.max(load.total, rows.length);
     const [summary, header, list] = monitor.children;
     summary.textContent = [
-      'top - ' + clock + ' up ' + uptime + (narrow ? ' load: ' : ', ' + users + ', load average: ') + load.averages.join(', '),
+      'top - ' + clock + 'up ' + uptime + loadLabel + load.averages.join(', '),
       'Tasks: ' + tasks + ' total, ' + running + ' running, ' + (tasks - running) + ' sleeping' + (narrow ? '' : ', 0 stopped, 0 zombie'),
       '%Cpu(s): ' + (cpu * 0.8).toFixed(1) + ' us, ' + (cpu * 0.2).toFixed(1) + ' sy, ' + (narrow ? '' : '0.0 ni, ') +
         (100 - cpu).toFixed(1) + ' id' + (wide ? ', 0.0 wa, 0.0 hi, 0.0 si, 0.0 st' : ''),
@@ -72,7 +71,9 @@
     header.textContent = columns('PID', 'USER', extraHeader, 'S', '%CPU', '%MEM', 'TIME+', 'COMMAND');
     list.textContent = rows.map(p => {
       const ticks = Math.floor(p.seconds * 100);
-      const time = Math.floor(ticks / 6000) + ':' + pad(Math.floor(ticks / 100) % 60) + '.' + pad(ticks % 100);
+      const minutes = Math.floor(ticks / 6000);
+      const time = minutes >= 100 ? Math.floor(minutes / 60) + 'h' + pad(minutes % 60) + 'm'
+        : minutes + ':' + pad(Math.floor(ticks / 100) % 60) + '.' + pad(ticks % 100);
       const memory = totalKB ? p.res * 100 / totalKB : 0;
       const extra = ' 20  0' + (wide ? field(p.res * 4, 7) + field(p.res, 6) + field(Math.floor(p.res / 4), 6) : field(p.res, 6));
       const length = narrow ? 9 : wide ? 15 : 13;
