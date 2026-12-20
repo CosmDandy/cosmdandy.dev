@@ -611,7 +611,7 @@ def main():
         start, end = f'<!-- {key}:BEGIN -->', f'<!-- {key}:END -->'
         drawing = re.sub(r'(?m)^[ \t]+$', '', drawing)
         markup = markup[:markup.index(start)] + f'{start}\n{drawing}\n' + markup[markup.index(end):]
-    for probe in ('data-for=', 'class="die"', 'data-group="tw"'):
+    for probe in ('data-for=', 'class="die"', 'data-group="eth"', 'data-group="bmc"'):
         assert probe in markup, probe
     artwork.write_text(markup, encoding='utf-8')
 

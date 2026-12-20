@@ -782,12 +782,10 @@
   boardActivity();
 
   // ── Uptime ─────────────────────────────────────────────────────────────
-  let t0 = Date.now();
-
   function tick() {
     const on = rig.classList.contains('on');
     const s = upSeconds();
-    const time = on ? String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : '--:--';
+    const time = on ? formatUptime(s) : '--:--:--';
     let sample;
     for (const shell of shells) {
       shell.uptime.textContent = time;
@@ -795,8 +793,8 @@
       if (!on) closeTop(shell);
       else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
                !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
-        sample ||= topSample();
-        renderTop(shell.monitor, sample);
+        sample ||= topSample(s);
+        renderTop(shell.monitor, sample, time);
       }
     }
   }
@@ -1356,6 +1354,10 @@
 
   // ── Start-up ───────────────────────────────────────────────────────────
   const first = !state.visited;
+  const restoredAt = Date.now();
+  if (state.powered && (!Number.isSafeInteger(state.bootAt) || state.bootAt <= 0 || state.bootAt > restoredAt)) {
+    state.bootAt = restoredAt;
+  }
   state.visited = true; save();
 
   // The cover. A visitor should not have to guess that it needs taking off:

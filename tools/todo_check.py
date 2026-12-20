@@ -1945,7 +1945,7 @@ def b3():
                 if abs(r[0] - geom.X_SOCK) < 1 and abs(r[1] - y) < 1]:
             return f'рамка процессора на y={y} не по сокету'
     # Бирки гнёзд стоят против середины своего гнезда, а не там, где пришлось.
-    for k, name in enumerate(('Telegram', 'Twitter', 'Email')):
+    for k, name in ((0, 'Telegram'), (2, 'Email')):
         mid = geom.IO_Y + k * geom.JACK_PITCH + geom.JACK_H / 2
         ys = [y for x, y, t, d in texts(LID) if t == name]
         if not ys or abs(ys[0] - 4 - mid) > 4:

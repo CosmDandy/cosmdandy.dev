@@ -203,7 +203,7 @@ def render(cv):
     # Ссылки стоят там же, где выноски на самой схеме: гнёзда SFP+ — на торце
     # карты в верхнем райзере, остальное — против середины своего гнезда.
     cv.add(label(X_IO - 30, RISER[0][0] + 44, "LinkedIn", 12, anchor_="end"))
-    for k, name in enumerate(("Telegram", "Twitter", "Email")):
+    for k, name in ((0, "Telegram"), (2, "Email")):
         cv.add(label(X_IO - 30, IO_Y + k * JACK_PITCH + JACK_H / 2 + 4, name, 12, anchor_="end"))
 
     # Сервисные наклейки. Колонка вдоль стенки вентиляторов освободилась
