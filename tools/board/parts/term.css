@@ -61,14 +61,15 @@
 }
 .service-dock button { position: relative; width: 38px; height: 38px; border-radius: 9px; }
 .service-dock svg { width: 21px; height: 21px; }
-.multiple .dock-terminal::before {
+.service-dock .terminal-tabs { display: flex; flex-direction: column; gap: inherit; }
+.multiple .service-dock .dock-terminal::before {
   content: attr(data-number); position: absolute; right: 1px; bottom: 1px;
   display: grid; place-items: center; width: 15px; height: 15px;
   font: 600 11px/1 ui-monospace, monospace;
   background: #11252d; border-radius: 5px;
 }
-.multiple .dock-terminal[aria-current="false"][aria-expanded="true"] { background: #d3f0ff0a; color: #b0c5c9; }
-.multiple .dock-terminal[aria-current="true"]::before { color: #0a1a1e; background: var(--accent); }
+.multiple .service-dock .dock-terminal[aria-current="false"][aria-expanded="true"] { background: #d3f0ff0a; color: #b0c5c9; }
+.multiple .service-dock .dock-terminal[aria-current="true"]::before { color: #0a1a1e; background: var(--accent); }
 @media (max-height: 325px) {
   .service-dock button { height: calc((100vh - 60px) / 7); }
 }
@@ -136,7 +137,16 @@
   z-index: 50; border: none; border-radius: 0;
   background: #09171d;
 }
-.service-tools.multiple > .rig-side.maximized { left: 56px !important; z-index: 18; }
+.service-tools:has(> .maximized) > :not(.maximized) { display: none; }
+.rig.service .service-tools > .maximized { transition: none; }
+.terminal-title .terminal-tabs { display: flex; gap: 4px; margin-right: 12px; }
+.terminal-title .dock-terminal {
+  display: flex; justify-content: center; gap: 8px; width: auto; padding: 0 14px;
+  font-size: 0.78rem; white-space: nowrap;
+}
+.terminal-title .dock-terminal::after { content: attr(aria-label); }
+.terminal-title .dock-terminal[aria-current="true"] { color: var(--accent); background: #41cabb20; }
+.terminal-title:has(.terminal-tabs) > svg { display: none; }
 .rig-side:not(.maximized) .terminal-max svg:last-child,
 .rig-side.maximized .terminal-max svg:first-child,
 .rig-side.maximized [data-edge] { display: none; }

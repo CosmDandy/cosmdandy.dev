@@ -1783,7 +1783,8 @@
       shell.uptime.textContent = time;
       if (shell.monitor.hidden) continue;
       if (!on) closeTop(shell);
-      else if (!shell.terminal.hidden && !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
+      else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
+               !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
         sample ||= topSample();
         renderTop(shell.monitor, sample);
       }
@@ -2362,6 +2363,11 @@
   const terminalTemplate = document.getElementById('terminal');
   const launcherTemplate = document.getElementById('dock-terminal');
   const serviceTools = terminalTemplate.parentElement;
+  const terminalTabs = document.createElement('div');
+  terminalTabs.className = 'terminal-tabs';
+  terminalTabs.setAttribute('role', 'group');
+  terminalTabs.setAttribute('aria-label', 'Terminals');
+  let terminalMaximized = false;
   terminalTemplate.remove();
   launcherTemplate.remove();
   let activeShell;
@@ -2390,7 +2396,7 @@
       maxButton: terminal.querySelector('.terminal-max'),
     };
     const next = shells.filter(s => s.slot > slot).sort((a, b) => a.slot - b.slot)[0];
-    historyButton.parentNode.insertBefore(button, next ? next.button : historyButton);
+    terminalTabs.insertBefore(button, next ? next.button : null);
     serviceTools.appendChild(terminal);
     shells.push(shell);
     bindTerminal(shell);
@@ -2402,13 +2408,20 @@
   function syncTerminals() {
     const multiple = shells.length > 1;
     const revision = rig.classList.contains('archive') ? 'Archive · ' + revs[revPos].sha : '';
+    const tabbed = terminalMaximized && multiple;
+    const anchor = tabbed ? activeShell.terminal.querySelector('.con-spec') : historyButton;
+    if (terminalTabs.parentNode !== anchor.parentNode) anchor.before(terminalTabs);
     serviceTools.classList.toggle('multiple', multiple);
     shells.forEach(function (shell, i) {
       const { terminal, button, slot } = shell;
       const label = multiple ? 'Terminal ' + slot : 'Terminal';
       const current = shell === activeShell && !terminal.hidden;
+      const maximized = current && terminalMaximized;
+      terminal.classList.toggle('maximized', maximized);
+      shell.maxButton.title = maximized ? 'Restore' : 'Maximize';
+      shell.maxButton.setAttribute('aria-label', shell.maxButton.title + ' terminal');
       terminal.setAttribute('aria-label', label);
-      terminal.querySelector('.con-spec').textContent = (multiple ? label + ' · ' : '') + specLine.textContent;
+      terminal.querySelector('.con-spec').textContent = (multiple && !tabbed ? label + ' · ' : '') + specLine.textContent;
       terminal.querySelector('.con-rev').textContent = revision;
       terminal.querySelector('.terminal-new').disabled = mainsDown || shells.length === terminalSlots.length;
       terminal.style.setProperty('--stack', 12 + i);
@@ -2422,7 +2435,6 @@
 
   function raiseTerminal(shell) {
     if (activeShell === shell) return;
-    if (activeShell) maximizeTerminal(false);
     shells.splice(shells.indexOf(shell), 1);
     shells.push(shell);
     activeShell = shell;
@@ -2445,8 +2457,7 @@
   function openTerminal() {
     const slot = terminalSlots.find(n => !shells.some(s => s.slot === n));
     if (!slot) return [{ t: 'term: limit of 3 terminals reached', c: 'warn' }];
-    maximizeTerminal(false);
-    const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = activeShell.terminal;
+    const { x, y, width, height } = terminalBounds(activeShell);
     showTerminal(createTerminal(slot, { x: x - 40, y: y + 44, width, height }));
     return [];
   }
@@ -2487,8 +2498,7 @@
     });
   }
 
-  function fitTerminal({ terminal, frame }) {
-    if (terminal.hidden || terminal.classList.contains('maximized')) return;
+  function terminalBounds({ frame }) {
     const saved = frame && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite);
     const width = Math.min(innerWidth - dockSpace - margin,
       saved ? Math.max(frame.width, minWidth) : bounded(Math.round(innerWidth * 0.37), 420, 640));
@@ -2497,18 +2507,20 @@
       saved ? Math.max(frame.height, minHeight) : bounded(Math.round(bounds.height * 0.57), 210, 420));
     const x = bounded(saved ? frame.x : innerWidth - width - 24, dockSpace, innerWidth - width - margin);
     const y = bounded(saved ? frame.y : Math.round(bounds.top), margin, innerHeight - height - margin);
-    placeTerminal(terminal, { x, y, width, height });
+    return { x, y, width, height };
+  }
+
+  function fitTerminal(shell) {
+    if (!shell.terminal.hidden) placeTerminal(shell.terminal, terminalBounds(shell));
   }
 
   function maximizeTerminal(on) {
-    const { terminal, maxButton, log } = activeShell;
-    if (on === terminal.classList.contains('maximized')) return;
+    if (on === terminalMaximized) return;
     gesture = null;
-    terminal.classList.toggle('maximized', on);
-    maxButton.title = on ? 'Restore' : 'Maximize';
-    maxButton.setAttribute('aria-label', maxButton.title + ' terminal');
-    if (!on) fitTerminal(activeShell);
-    log.scrollTop = log.scrollHeight;
+    terminalMaximized = on;
+    syncTerminals();
+    activeShell.log.scrollTop = activeShell.log.scrollHeight;
+    tick();
   }
 
   window.addEventListener('resize', function () {
@@ -2522,6 +2534,7 @@
     terminal.addEventListener('focusin', () => raiseTerminal(shell));
     terminal.querySelector('.terminal-new').addEventListener('click', openTerminal);
     terminal.querySelector('.terminal-min').addEventListener('click', function () {
+      maximizeTerminal(false);
       terminal.hidden = true;
       const next = shells.findLast(s => !s.terminal.hidden);
       if (next) showTerminal(next);

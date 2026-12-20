@@ -793,7 +793,8 @@
       shell.uptime.textContent = time;
       if (shell.monitor.hidden) continue;
       if (!on) closeTop(shell);
-      else if (!shell.terminal.hidden && !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
+      else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
+               !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
         sample ||= topSample();
         renderTop(shell.monitor, sample);
       }

@@ -227,9 +227,9 @@ There is **not a single `<input>`** inside the layer — this chromium build
 crashes the renderer on any input field, and the BMC address is edited by
 typing right in the table row.
 
-Use `term` to open another shell (up to three). Each has its own working
+Use `+` or `term` to open another shell (up to three). Each has its own working
 directory, input, history and output. Select a window or its dock button to
-focus it. `exit` closes the focused shell and leaves service mode when the
+focus it. When maximized, switch shells using the tabs in the title bar. `exit` closes the focused shell and leaves service mode when the
 last one closes. The `window.__rig` test handle targets the focused shell.
 
 ### What must not be edited on its own

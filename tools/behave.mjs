@@ -1258,8 +1258,11 @@ check('closing the machine screen returns focus to the prompt',
       await prompt6.evaluate(el => el === document.activeElement), 'focus');
 await command6('cd /proc');
 await command6('term');
-check('a new terminal restores the previous window and takes focus',
-      await focused6('#prompt-2') && JSON.stringify(await box6(term)) === JSON.stringify(resized6) &&
+const full6 = async () => JSON.stringify(await p6.locator('.rig-side.maximized').boundingBox()) === JSON.stringify(maximized6);
+const tabs6 = p6.locator('.terminal-title .dock-terminal');
+check('a new shell stays maximized and moves terminal switching to the title bar',
+      await focused6('#prompt-2') && await full6() && await tabs6.count() === 2 &&
+      await p6.locator('.service-dock').isHidden() &&
       (await p6.evaluate(() => window.__rig.cwd())) === '/home/cosmdandy', 'term');
 await command6('cd /sys');
 await p6.locator('#prompt-2').fill('pending input');
@@ -1274,6 +1277,15 @@ const slots6 = await p6.locator('.dock-terminal').evaluateAll(buttons => buttons
 check('three numbered dock buttons and no fourth shell', slots6.join(',') === 'Terminal 1,Terminal 2,Terminal 3' &&
       await p6.locator('.rig-side').count() === 3 && (await p6.locator('#log-3').innerText()).includes('limit of 3'), slots6);
 await p6.locator('#prompt-3').fill('pending');
+await tabs6.nth(1).click();
+check('switching full-screen tabs keeps drafts and gives focus to the selected shell',
+      await full6() && await focused6('#prompt-2') && await p6.locator('#prompt-2').inputValue() === 'pending input' &&
+      await tabs6.nth(1).getAttribute('aria-current') === 'true' && await tabs6.count() === 3, 'tabs');
+await tabs6.first().click();
+await p6.keyboard.press('Escape');
+check('restoring the terminal returns the dock and the original window bounds',
+      await p6.locator('.service-dock .dock-terminal').count() === 3 && await tabs6.count() === 0 &&
+      JSON.stringify(await box6(term)) === JSON.stringify(resized6), 'restore tabs');
 await p6.locator('#dock-terminal-2').click();
 check('the dock raises a visible shell without minimizing it', await focused6('#prompt-2') &&
       await p6.locator('#dock-terminal-2').getAttribute('aria-current') === 'true' &&
