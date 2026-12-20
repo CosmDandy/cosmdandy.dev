@@ -14,6 +14,9 @@
     visibility: visible;
     fill-opacity: 1; stroke-opacity: 1;
   }
+  @media (max-aspect-ratio: 8/5) and (max-width: 1560px) {
+    .rig.service.lp-open:not(.zoom) .lightpath { transform: translate(206px, -185px); }
+  }
   .rig.lp-open .lp-reset { pointer-events: auto; cursor: pointer; }
   .lp-reset:hover circle:first-of-type { fill: #1e282d; }
   .lp-reset:active circle:last-of-type { fill: rgba(147,161,161,0.55); }

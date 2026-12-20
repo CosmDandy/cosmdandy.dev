@@ -38,7 +38,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 // an input field crashes the renderer of this chromium build
 const hideInputs = () => document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('input:not(#tl-range)').forEach(el => { el.style.display = 'none'; });
+  document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; });
 });
 await page.addInitScript(hideInputs);
 
@@ -1156,29 +1156,37 @@ await p5.close();
 //   · сама команда стала on|off.
 const p6 = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 p6.on('pageerror', e => errors.push(String(e)));
-// #tl-range оставляем: без ползунка эту проверку нечем двигать.
-await p6.addInitScript(hideInputs);
-await p6.goto(url, { waitUntil: 'load' });
-await p6.locator('body.view-rig #board').waitFor({ state: 'attached' });
-await p6.waitForFunction(() => !document.getElementById('rig').classList.contains('assembly'),
-                         null, { timeout: 30000 }).catch(() => {});
-await p6.waitForFunction(() => !document.getElementById('crt').classList.contains('on'),
-                         null, { timeout: 30000 }).catch(() => {});
-await p6.waitForTimeout(500);
+await p6.addInitScript(() => {
+  if (!localStorage.getItem('rig-state')) {
+    localStorage.setItem('rig-state', JSON.stringify({ powered: true, visited: true, lid: true }));
+  }
+});
+const historyRequests = [];
+p6.on('request', r => { if (r.url().includes('/history/')) historyRequests.push(r.url()); });
+await p6.goto(url);
+await p6.locator('#rig.ready #svc-switch').waitFor();
 
 const tap6 = sel => p6.evaluate(s => document.querySelector(s)
   ?.dispatchEvent(new MouseEvent('click', { bubbles: true })), sel);
 const rigHas = c => p6.evaluate(k => document.getElementById('rig').classList.contains(k), c);
-// Лента теперь не прячется display'ем, а схлопывается переходом: hidden
-// остаётся только за «истории нет вовсе». Спрашиваем то же, что и страница.
-const strip = () => p6.evaluate(() => {
-  const t = document.getElementById('timeline');
-  return !t.hidden && !document.getElementById('rig').classList.contains('revs-off');
-});
+const term = p6.locator('#terminal');
+const prompt6 = p6.locator('#prompt');
+const menu = p6.locator('#timeline');
+const box6 = async loc => {
+  await loc.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  return loc.boundingBox();
+};
 const slide = async i => {
-  await p6.evaluate(n => { const r = document.getElementById('tl-range');
-    r.value = String(n); r.dispatchEvent(new Event('input', { bubbles: true })); }, i);
-  await p6.waitForTimeout(2200);
+  await p6.locator('[data-rev="' + i + '"]').click();
+  await p6.locator('#rig.archive .chassis:not(.loading) #board').waitFor();
+};
+const drag6 = async (target, dx, dy) => {
+  const box = await p6.locator(target).boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await p6.mouse.move(x, y);
+  await p6.mouse.down();
+  await p6.mouse.move(x + dx, y + dy, { steps: 4 });
+  await p6.mouse.up();
 };
 
 // Ряд кнопок отмерян от кнопки темы, крайней справа. Пока светлая тема
@@ -1192,16 +1200,84 @@ const rowGap = await p6.evaluate(() => {
 });
 check('ряд кнопок прижат к правому краю', rowGap.справа === 24, JSON.stringify(rowGap));
 
-await tap6('#svc-switch');
-await p6.waitForTimeout(1600);
-check('лента поднимается вместе с сервисным режимом', await strip(), 'timeline');
-
+const stage6 = p6.locator('.stage-bounds');
+const boardBefore = await stage6.boundingBox();
+await p6.locator('#svc-switch').click();
+const termStart = await box6(term);
+const dockBox = await p6.locator('.service-dock').boundingBox();
+check('service tools float without moving or resizing the board',
+      dockBox.x === 0 && JSON.stringify(boardBefore) === JSON.stringify(await stage6.boundingBox()),
+      JSON.stringify({ boardBefore, dockBox }));
+check('history is lazy even in service mode', !historyRequests.length && await menu.isHidden(), historyRequests);
+await drag6('.terminal-title', -140, 62);
+const moved6 = await term.boundingBox();
+check('title drag moves only the terminal', moved6.x === termStart.x - 140 && moved6.y === termStart.y + 62 &&
+      moved6.width === termStart.width && moved6.height === termStart.height, JSON.stringify(moved6));
+await drag6('[data-edge="nw"]', -45, -30);
+await drag6('[data-edge="e"]', 55, 0);
+const resized6 = await term.boundingBox();
+check('resizing by corner and edge holds the opposite edge',
+      resized6.x === moved6.x - 45 && resized6.y === moved6.y - 30 &&
+      resized6.width === moved6.width + 100 && resized6.height === moved6.height + 30, JSON.stringify(resized6));
+await p6.locator('.terminal-title').dblclick();
+const maximized6 = await term.boundingBox();
+check('double click fills the viewport', maximized6.x === 0 && maximized6.y === 0 &&
+      maximized6.width === 1600 && maximized6.height === 1000, JSON.stringify(maximized6));
+await p6.keyboard.press('Escape');
+check('Escape restores the terminal without leaving service', (await rigHas('service')) &&
+      JSON.stringify(await term.boundingBox()) === JSON.stringify(resized6), 'restore');
+await prompt6.fill('whoami');
+await prompt6.press('Enter');
+await prompt6.fill('hel');
+await p6.locator('#terminal-min').click();
+check('minimized terminal leaves the board and dock available',
+      await term.isHidden() && await p6.locator('#dock-terminal').isVisible(), 'minimize');
+await p6.locator('#dock-terminal').click();
+check('the terminal preserves input, history, output and geometry on restore',
+      await prompt6.inputValue() === 'hel' && (await p6.locator('#log').textContent()).includes('root') &&
+      JSON.stringify(await box6(term)) === JSON.stringify(resized6), 'shell state');
+await p6.keyboard.press('ArrowUp');
+check('restored input has focus and command history', await prompt6.inputValue() === 'whoami', await prompt6.inputValue());
+await p6.locator('#terminal-max').click();
+check('maximize keeps the shell ready to type', await prompt6.evaluate(el => el === document.activeElement), 'focus');
+await prompt6.fill('top');
+await prompt6.press('Enter');
+await p6.locator('#crt.on').waitFor();
+check('the machine screen covers even a maximized terminal', await term.isHidden(), 'screen');
+await p6.keyboard.press('Escape');
+await p6.locator('#terminal.maximized').waitFor();
+check('closing the machine screen returns focus to the prompt',
+      await prompt6.evaluate(el => el === document.activeElement), 'focus');
+await p6.locator('#terminal-max').click();
+await p6.reload();
+await p6.locator('#rig.ready #svc-switch').click();
+check('normal window bounds persist across reloads',
+      JSON.stringify(await box6(term)) === JSON.stringify(resized6), JSON.stringify(await term.boundingBox()));
+await p6.setViewportSize({ width: 824, height: 510 });
+await p6.waitForFunction(() => document.getElementById('terminal').getBoundingClientRect().right <= innerWidth);
+const small6 = await term.boundingBox();
+check('terminal fits a smaller viewport and keeps the dock clear',
+      small6.x >= dockBox.width && small6.x + small6.width <= 824 && small6.y >= 0 && small6.y + small6.height <= 510,
+      JSON.stringify(small6));
+await p6.setViewportSize({ width: 900, height: 585 });
+await p6.locator('#dock-terminal').click();
+await p6.locator('#dock-diagnostics').click();
+const diag6 = await box6(p6.locator('.lightpath'));
+check('diagnostics opens the physical panel clear of the dock',
+      await rigHas('lp-open') && diag6.x >= dockBox.width && diag6.y >= 0, JSON.stringify(diag6));
+await p6.setViewportSize({ width: 1600, height: 1000 });
+const clickTab = () => p6.locator('#lp-tab .hit').click({ position: { x: 7, y: 17 } });
+await clickTab();
+check('diagnostics stays in sync with the physical tab',
+      await p6.locator('#dock-diagnostics').getAttribute('aria-pressed') === 'false', 'lp-open');
+await p6.locator('#dock-history').click();
+await p6.locator('[data-rev][aria-current]').waitFor();
+check('opening history loads the index, not the snapshots', historyRequests.length === 1 &&
+      historyRequests[0].endsWith('history/index.json'), historyRequests);
 await p6.evaluate(() => window.__rig.exec('revisions off'));
-await p6.waitForTimeout(400);
-check('revisions off убирает ленту', !(await strip()), 'timeline');
+check('revisions off closes the drawer', await menu.isHidden(), 'timeline');
 await p6.evaluate(() => window.__rig.exec('revisions on'));
-await p6.waitForTimeout(900);
-check('revisions on поднимает её обратно', await strip(), 'timeline');
+check('revisions on reopens it', await menu.isVisible(), 'timeline');
 
 // Ревизия 58 (в ленте — 59-я) — последняя, где лопасти были на <path>.
 await slide(58);
@@ -1218,12 +1294,20 @@ check('лопасти архивной схемы остаются на мест
 check('архивная схема помечена снимком', await rigHas('archive'), 'archive');
 
 // И назад на сегодняшнюю: она снова живая машина, и её кнопки работают.
-await slide(await p6.evaluate(() => Number(document.getElementById('tl-range').max)));
+await p6.locator('#revision-live').click();
+check('Live restores the board without closing history', !(await rigHas('archive')) && await menu.isVisible(), 'live');
+await slide(58);
+check('returning to a cached revision does not fetch another snapshot', historyRequests.length === 2, historyRequests);
+await p6.evaluate(() => window.__rig.exec('revisions off'));
+check('revisions off returns from an archive to the live board',
+      !(await rigHas('archive')) && await menu.isHidden(), 'revisions off');
+await clickTab();
+check('the hardware still responds after leaving history', await rigHas('lp-open'), 'lp-open');
 check('сегодняшняя схема снова машина, а не снимок', !(await rigHas('archive')), 'archive');
 const svcWas = await rigHas('service');
 await tap6('#svc-switch');
 await p6.waitForTimeout(700);
-check('после ползунка выключатель сервиса жив', (await rigHas('service')) !== svcWas, 'service');
+check('the service switch still works after browsing history', (await rigHas('service')) !== svcWas, 'service');
 // Обе кнопки крышки, и по очереди, а не подряд. Подряд их жать нельзя: они
 // парные, и вторая возвращает то, что сделала первая, — состояние приходит
 // туда же, откуда ушло. Пока «снять крышку» была мертва (её клик не всплывал
@@ -1242,8 +1326,10 @@ const lidFlip = async want => {
 };
 const lidThere = await lidFlip(!lidWas);
 const lidBack = await lidFlip(lidWas);
-check('после ползунка обе кнопки крышки живы', lidThere && lidBack,
+check('both lid controls still work after browsing history', lidThere && lidBack,
       `туда=${lidThere} обратно=${lidBack}`);
+await tap6('#svc-switch');
+await p6.locator('#dock-history').click();
 await slide(0);
 await tap6('#zoom-btn');
 await p6.locator('#rig.zoom:not(.zooming) #board').waitFor();
@@ -1254,7 +1340,8 @@ await p6.keyboard.up('Shift');
 await p6.locator('#rig.zoom-max').waitFor({ state: 'attached' });
 await p6.evaluate(() => Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished)));
 await p6.keyboard.press('ArrowRight');
-await p6.waitForFunction(() => document.getElementById('tl-range').value === '1');
+await p6.waitForFunction(() => document.querySelector('[data-rev="1"][aria-current]') &&
+  !document.querySelector('.chassis.loading'));
 const archiveFit = await p6.evaluate(width => {
   const board = document.getElementById('board');
   const rect = board.getBoundingClientRect();
@@ -1263,6 +1350,10 @@ const archiveFit = await p6.evaluate(width => {
 }, archiveWidth);
 check('changing revision at maximum zoom updates the scroll bounds',
       Math.abs(archiveFit.scale - 2.4) < 0.002 && Math.abs(archiveFit.gap) < 1, JSON.stringify(archiveFit));
+await p6.keyboard.press('Escape');
+await p6.locator('#rig:not(.zoom):not(.zooming) #board').waitFor();
+check('leaving inspection restores the live board and closes service tools',
+      !(await rigHas('archive')) && await menu.isHidden() && await term.isHidden(), 'service');
 await p6.close();
 
 const failed = results.filter(r => !r[1]);

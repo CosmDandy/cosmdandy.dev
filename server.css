@@ -311,15 +311,6 @@ body.view-rig .sfx-btn { display: grid; }
   --pcb: #0a3037;
   --surface-fade: 0.45s cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Консоль. В тёмной теме это чернильная подложка Solarized Dark, в светлой —
-     её же светлая половина: та самая кремовая base3, на которой Solarized и
-     построен. Чернила при этом остаются теми же — зелёный, янтарный, красный
-     у Solarized одни на обе половины, и меняется только то, на чём они
-     напечатаны. */
-  --con-bg: linear-gradient(180deg, rgba(9,34,40,0.92) 0%, rgba(7,26,31,0.88) 100%);
-  --con-ink: #93a1a1;
-  --con-dim: #586e75;
-
   --fade: 0.45s cubic-bezier(0.32, 0.72, 0, 1);
   /* The spring is left for the small parts — latches and tabs. Anything big
      travels on --glide: a long ease-out with no bounce. The heatsink is the
@@ -543,79 +534,6 @@ body.view-rig .sfx-btn { display: grid; }
 .rig-id .now { margin: 0; font-size: 0.8rem; color: var(--now); }
 .rig-id .now .live-dot { margin-right: 7px; }
 
-/* The console is part of service mode, below the machine. */
-.rig .panel {
-  display: none;
-  margin: 0;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: var(--con-bg);
-  padding: 10px 12px 8px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 0.82rem;
-  line-height: 1.55;
-  color: var(--con-ink);
-}
-.rig.service .panel { display: block; }
-/* The console heading is its nameplate: the word console, the machine model,
-   the uptime. The model belongs here and not in the log: the log is for
-   events, while the machine's passport is permanent. All grey, at different
-   brightness; a long spec is clipped rather than wrapped — the heading has to
-   stay on one line at any width. */
-.rig .panel h2 {
-  margin: 0 0 8px;
-  font-size: 0.68rem; font-weight: 600;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--con-dim);
-  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-  /* The heading is itself a flex item of the column, and its min-width: auto
-     pushed the panel apart from the inside: the spec does not wrap, so
-     min-content equals the whole line. Zero brings the ellipsis back. */
-  min-width: 0;
-}
-.con-name { flex: none; }
-.con-spec {
-  flex: 1 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  text-transform: none; letter-spacing: 0.02em; font-weight: 500;
-  color: var(--con-dim);
-}
-.con-up { flex: none; font-variant-numeric: tabular-nums; }
-.console-log { height: 132px; overflow-y: auto; overscroll-behavior: contain;
-               display: flex; flex-direction: column; gap: 2px; }
-.console-log div { white-space: pre-wrap; word-break: break-word; }
-.console-log .ok { color: var(--green); }
-.console-log .warn { color: var(--amber); }
-.console-log .err { color: var(--red); }
-.console-log .muted { color: var(--con-dim); }
-.console-log::-webkit-scrollbar { width: 6px; }
-.console-log::-webkit-scrollbar-thumb { background: rgba(147,161,161,0.28); border-radius: 3px; }
-
-.prompt { display: flex; align-items: baseline; gap: 6px; margin-top: 8px;
-          border-top: 1px solid rgba(147,161,161,0.14); padding-top: 7px; }
-.ps1 { color: var(--green); white-space: nowrap; }
-.prompt input { flex: 1; min-width: 0; background: none; border: 0; outline: none;
-                color: var(--head); font: inherit; caret-color: var(--cyan); }
-.prompt input::placeholder { color: rgba(88,110,117,0.75); }
-
-
-  /* The prompt: the console does not only print, you can type into it. */
-  .prompt { display: flex; align-items: baseline; gap: 6px; margin-top: 8px;
-            border-top: 1px solid rgba(147,161,161,0.14); padding-top: 7px; }
-
-
-
-  /* ── Panels ───────────────────────────────────────────────────────────── */
-  .panel {
-    border: 1px solid var(--edge);
-    border-radius: 12px;
-    background: var(--con-bg);
-    padding: 12px 14px 14px;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 0.82rem;
-    line-height: 1.55;
-  }
-
   .sensor { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .sensor span:last-child { color: var(--head); }
   .sensor.off span:last-child { color: var(--dim); }
@@ -828,12 +746,170 @@ body.view-rig .sfx-btn { display: grid; }
 
 
   /* ── term ──────────────────────────────── */
+.service-tools { display: none; }
+.rig.service:not(.zoom) { z-index: auto; }
+.rig.service:not(.zoom) .service-tools:not([inert]) {
+  display: block;
+  --con-bg: linear-gradient(160deg, rgba(17, 34, 41, 0.93), rgba(7, 17, 22, 0.92));
+  --accent: #60d4c7;
+  --dim: #8ca4ac;
+  --line: rgba(179, 218, 227, 0.13);
+  font: 0.83rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  color: #d3e2e5;
+}
+.service-tools [hidden] { display: none; }
+.service-tools > :not([hidden]) {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--con-bg);
+  backdrop-filter: blur(20px) saturate(120%);
+  border: 1px solid rgba(181, 220, 229, 0.2);
+  border-radius: 13px;
+  box-shadow: 0 16px 48px -12px #000b, 0 2px 6px #0004, inset 0 1px #ffffff08;
+  animation: service-enter 0.2s ease-out;
+}
+@keyframes service-enter { from { opacity: 0; translate: 0 6px; } }
+.service-tools svg {
+  display: block;
+  width: 18px; height: 18px;
+  fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.service-tools button {
+  display: grid; place-items: center;
+  width: 30px; height: 30px; flex: none;
+  border: 0; border-radius: 7px;
+  color: #a4bbc2; background: none;
+  font: inherit; cursor: pointer;
+  transition: color 0.14s, background-color 0.14s;
+}
+.service-tools button:hover { color: white; background: #d2f3ff12; }
+.service-tools :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.service-tools header {
+  display: flex; align-items: center; gap: 4px; flex: none;
+  padding: 6px 8px 6px 14px;
+  background: #d3f0ff08;
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  user-select: none;
+}
+
+.service-tools > .service-dock:not([hidden]) {
+  left: 0; top: 50%; transform: translateY(-50%);
+  z-index: 20;
+  padding: 7px; gap: 5px;
+  border-left: none; border-radius: 0 14px 14px 0;
+}
+.service-dock button { position: relative; width: 38px; height: 38px; border-radius: 9px; }
+.service-dock svg { width: 21px; height: 21px; }
+.service-dock :is([aria-expanded="true"], [aria-pressed="true"]) {
+  color: var(--accent); background: #41cabb20;
+}
+.service-dock button::after {
+  content: attr(aria-label);
+  position: absolute; left: calc(100% + 17px);
+  padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px;
+  font: 0.76rem/1.5 Inter, sans-serif; white-space: nowrap;
+  color: #d3e2e5; background: #14242b;
+  pointer-events: none; visibility: hidden;
+}
+.service-dock button:not([aria-expanded="true"]):is(:hover, :focus-visible)::after {
+  visibility: visible; transition: visibility 0s 0.4s;
+}
+#dock-exit { margin-top: 9px; }
+#dock-exit::before { content: ''; position: absolute; inset: -7px 4px auto; height: 1px; background: var(--line); }
+#dock-exit:hover { color: #ff9a88; }
+.rig.service:not(.zoom) ~ .dev-layers { display: none; }
+@media (min-width: 1101px) {
+  .rig.service:not(.zoom):has(.service-tools:not([inert]) #dock-layers[aria-expanded="true"]) ~ .dev-layers {
+    display: block; left: 64px; z-index: 16;
+    border: 1px solid var(--card-border); border-radius: 12px;
+  }
+}
+@media (max-width: 1100px) { #dock-layers { display: none; } }
+
+.timeline {
+  z-index: 16; top: 50%; left: 64px; transform: translateY(-50%);
+  width: 322px; max-height: min(74vh, 590px); overflow: hidden;
+}
+.timeline h2 { flex: 1; font: 600 0.86rem Inter, sans-serif; }
+#revision-live {
+  display: flex; gap: 6px; width: auto; padding: 0 9px;
+  font-size: 0.75rem; color: var(--accent); background: #41cabb14;
+}
+#revision-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+#revision-live:disabled { background: transparent; cursor: default; }
+#revision-status:not(:empty) { padding: 12px 16px; color: var(--dim); }
+#revision-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 5px; }
+#revision-list button {
+  width: 100%; height: auto; display: block; padding: 10px 11px;
+  place-items: normal; text-align: left; color: #c4d6db;
+}
+#revision-list button[aria-current] { color: #e3f9f8; background: #41cabb1a; box-shadow: inset 2px 0 var(--accent); }
+#revision-list small { display: flex; justify-content: space-between; gap: 12px; font-size: 0.7rem; color: var(--dim); }
+#revision-list [aria-current] small { color: var(--accent); }
+#revision-list span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  margin-top: 4px; font: 0.78rem/1.45 Inter, sans-serif; overflow: hidden; overflow-wrap: anywhere;
+}
+#revision-link {
+  padding: 11px 16px; border-top: 1px solid var(--line);
+  font-size: 0.75rem; color: var(--accent); text-decoration: none;
+}
+#revision-link:hover { text-decoration: underline; }
+
+.rig-side { z-index: 12; }
+.service-tools > .rig-side.maximized {
+  inset: 0; z-index: 50; border: none; border-radius: 0;
+  background: #09171d;
+}
+.rig-side:not(.maximized) #terminal-max svg:last-child,
+.rig-side.maximized #terminal-max svg:first-child,
+.rig-side.maximized [data-edge] { display: none; }
+.terminal-title { cursor: grab; touch-action: none; }
+.terminal-title:active { cursor: grabbing; }
+.maximized .terminal-title { cursor: default; }
+.terminal-title > svg { flex: none; margin-right: 5px; color: var(--accent); stroke-width: 2.2; }
+.con-spec { flex: 1; font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.con-up {
+  flex: none; margin: 0 5px; padding-right: 14px; border-right: 1px solid var(--line);
+  font-size: 0.72rem; color: var(--dim);
+}
+.console-log {
+  flex: 1; min-height: 0; padding: 13px 16px;
+  overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #93a1a14a transparent;
+}
+.console-log div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-log .ok { color: #aacd67; }
+.console-log .warn { color: #edbd6b; }
+.console-log .err { color: #ff8a80; }
+.console-log .muted { color: var(--dim); }
+.prompt {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 11px 16px 13px; border-top: 1px solid var(--line);
+}
+.prompt:focus-within { border-color: #60d4c74d; }
+.ps1 { max-width: 58%; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prompt input { min-width: 0; border: 0; color: var(--head); font: inherit; caret-color: var(--accent); }
+.prompt input::placeholder { color: var(--dim); }
+.rig-side [data-edge] { position: absolute; z-index: 2; touch-action: none; user-select: none; }
+[data-edge="n"], [data-edge="s"] { left: 10px; right: 10px; height: 9px; cursor: ns-resize; }
+[data-edge="e"], [data-edge="w"] { top: 10px; bottom: 10px; width: 9px; cursor: ew-resize; }
+[data-edge^="n"] { top: -4px; }
+[data-edge^="s"] { bottom: -4px; }
+[data-edge$="e"] { right: -4px; }
+[data-edge$="w"] { left: -4px; }
+[data-edge="ne"], [data-edge="sw"] { width: 16px; height: 16px; cursor: nesw-resize; }
+[data-edge="nw"], [data-edge="se"] { width: 16px; height: 16px; cursor: nwse-resize; }
+
   /* Completion hint. An <input> cannot hold two colours at once, so a mirror
      lies under the field: the part already typed is transparent in it and is
      there only to take up the width, while the continuation shows in a muted
      tone. The metrics have to match the field to the pixel, otherwise the hint
      drifts out of line with the text. */
-  .prompt-field { position: relative; flex: 1; min-width: 0; display: block; }
+  .prompt-field { position: relative; flex: 1; min-width: 0; display: block; overflow: hidden; }
   .prompt-field input { position: relative; z-index: 1; background: transparent; width: 100%; }
   /* Зеркало выровнено по вертикали так же, как строка в самом поле, а поле
      центрует её само. Растянутый на всю высоту блок с line-height: normal
@@ -976,6 +1052,9 @@ body.view-rig .sfx-btn { display: grid; }
     transform: translateX(22px);
     visibility: visible;
     fill-opacity: 1; stroke-opacity: 1;
+  }
+  @media (max-aspect-ratio: 8/5) and (max-width: 1560px) {
+    .rig.service.lp-open:not(.zoom) .lightpath { transform: translate(206px, -185px); }
   }
   .rig.lp-open .lp-reset { pointer-events: auto; cursor: pointer; }
   .lp-reset:hover circle:first-of-type { fill: #1e282d; }
@@ -1189,7 +1268,7 @@ body.view-rig .sfx-btn { display: grid; }
      жест выделением и подсвечивает подписи, номера и шелкографию — синие
      пятна по всей плате. Имя и должность в шапке выделять по-прежнему можно,
      их иногда копируют. */
-  .rig .stage, .rig .chassis, .rig svg, .rig .panel, .rig .rig-side {
+  .rig .stage, .rig .chassis, .rig svg {
     -webkit-user-select: none;
     user-select: none;
   }
@@ -1925,8 +2004,7 @@ body.view-rig .sfx-btn { display: grid; }
      специфичностью — спор решил бы порядок, и консоль осталась бы яркой. */
   .rig.blackout .rig-side {
     filter: grayscale(0.85);
-    opacity: 0.42 !important;
-    pointer-events: none;
+    opacity: 0.55 !important;
   }
 
   /* Оранжевый лепесток. Его нажимают большим пальцем, и он уходит внутрь, к
@@ -2239,117 +2317,14 @@ body.view-rig .sfx-btn { display: grid; }
     .lid { display: none; }
   }
 
-/* ── Сервисный режим: консоль сверху, приборы справа ──────────────────────
- * Консоль над машиной — терминал, который подкатили к стойке. Приборы сбоку,
- * зеркально панели диагностики: light path выходит из корпуса слева, метрики
- * стоят справа.
- *
- * Сцена всегда ровно по центру и своего размера не меняет: боковые колонки
- * одинаковые и сжимаются сами. Иначе машина прыгала бы вбок при каждом
- * включении сервисного режима.
- */
 .rig-body {
-  display: grid;
-  /* Вторая колонка есть всегда, просто в обычном виде она нулевой ширины:
-     так её появление можно анимировать, а не включать display. */
-  grid-template-columns: minmax(0, 1fr) 0px;
-  align-items: start;
-  /* Зазор шире обычного: перспектива расширяет схему за габарит сцены
-     примерно на полсотни точек, и без запаса задняя панель подлезает
-     под приборы. */
-  column-gap: 0;
-  row-gap: 0;
-  /* Композиция целиком — машина и приборы — держится посередине экрана.
-     Без потолка приборы прижимались к правому краю окна, а машина уезжала
-     от центра тем дальше, чем шире монитор. */
   max-width: calc(var(--rig-w) + 700px);
   margin: 0 auto;
-  /* Поля под перспективу: наклон уводит корпус за габарит сцены примерно на
-     тридцать точек в каждую сторону, и без запаса машина упирается в кромку
-     окна, хотя по разметке стоит ровно. */
   padding: 0 26px;
-  transition:
-    grid-template-columns var(--svc),
-    column-gap var(--svc),
-    row-gap var(--svc);
 }
-/* Сервисный режим открывает вторую колонку. Машина при этом занимает всё,
-   что осталось, и плавно уходит влево — ровно на половину появившейся
-   колонки. */
-/* Консоли нужно место, и она его получает за счёт машины. Схема при этом не
-   ужимается — ужатая, она перестаёт читаться, — а уезжает влево и краем
-   уходит за кромку окна. В стойке к работающей машине тоже подходят сбоку,
-   так что вид сходится с делом: смотришь в консоль, а не на шасси. */
-.rig.service .rig-body {
-  grid-template-columns: minmax(0, 1fr) clamp(380px, 32vw, 640px);
-  column-gap: 24px; row-gap: 14px;
-}
-/* Машина занимает колонку целиком и ужимается вместе с ней. Уводить её за
-   левую кромку окна нельзя: диск в сервисном режиме выезжает из корзины
-   влево, и всё, что машина отдала за край, отнимается у него — вынуть диск
-   становится нечем.
-   Полей тут больше нет, и это не уборка. Стояло margin-left: 0, и
-   переключение начиналось рывком: auto-поля не интерполируются, машина
-   мгновенно перепрыгивала к левому краю и только потом колонка начинала
-   ехать. Теперь меняется одна величина — ширина колонки, — а схема идёт за
-   ней сама, оставаясь в своей колонке по центру. */
-.rig.service .stage-bounds {
-  width: min(100%, var(--rig-w));
-}
-
-/* Места в гриде заданы явно. Без этого лента, объявившая себе первую
-   колонку, уводила приборы во вторую строку — и в сервисном режиме они
-   оказывались под машиной справа, а страница обзаводилась прокруткой. */
-.stage-bounds { grid-area: 1 / 1 / 2 / 2; position: relative; }
-.rig-side { grid-area: 1 / 2 / 3 / 3; }
-.timeline { grid-area: 2 / 1 / 3 / 2; }
-
-/* 96%, а не 100%: перспектива уводит нижний край схемы за габарит сцены,
-   и последние проценты — это запас, чтобы задняя панель не подлезала
-   под приборы. */
-.stage-bounds { width: min(96%, var(--rig-w)); margin: 0 auto; }
-
-.rig-side {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: 14px;
-  height: 100%;
-  /* Колонка нулевой ширины: приборы из неё не должны торчать, пока их не
-     позвали. Появляются они не морганием display, а выездом справа. */
-  overflow: hidden;
-  opacity: 0;
-  transform: translateX(28px);
-  /* Приборы идут в такт с колонкой, которая под них раздвигается: разъехавшись
-     по длительности, они читались как два отдельных движения. */
-  transition: opacity var(--svc), transform var(--svc);
-}
-.rig.service .rig-side { opacity: 1; transform: none; }
-
-.rig.service .panel {
-  display: flex; flex-direction: column;
-  width: auto; margin: 0;
-  min-height: 190px;
-}
-/* min-height: 0 обязателен: без него flex-элемент не сжимается ниже своего
-   содержимого, лог растёт вместе с лентой и overflow-y никогда не срабатывает
-   — прокрутки нет, а панель разъезжается. */
-.rig.service .console-log { flex: 1 1 0; height: auto; min-height: 0; }
-
-
-/* Узкое окно: колонке не хватает места сбоку, уводим её под машину. */
+.stage-bounds { position: relative; width: min(96%, var(--rig-w)); margin: 0 auto; }
 @media (max-width: 1100px) {
-  .rig.service .rig-body { grid-template-columns: minmax(0, 1fr); }
-  /* Потолок оставляем: голое width: 100% било по нему и растягивало машину
-     на всю колонку, из-за чего приборы под ней уезжали за экран. */
   .stage-bounds { width: min(100%, var(--rig-w)); }
-  /* Колонка одна, поэтому консоль становится третьей строкой — иначе она
-     осталась бы в несуществующей второй колонке. Машина при этом ужимается:
-     под ней теперь стоят и лента, и консоль, и на прежнем размере страница
-     обзаводилась прокруткой. */
-  .rig-side { grid-area: 3 / 1 / 4 / 2; }
-  .rig.service { --rig-w: min(46vh * 1.66, 1200px); }
-  .rig.service .panel { min-height: 140px; }
 }
 
 /* ── Режим лупы ────────────────────────────────────────────────────────────
@@ -2364,9 +2339,6 @@ body.view-rig .sfx-btn { display: grid; }
  * выходят.
  */
 body.zoom { overflow: hidden; }
-
-.rig.zoom .rig-side,
-.rig.zoom .timeline { display: none; }
 
 /* Шапка: имя слева, мелко, в одну строку. По центру и в три строки, как на
    обычной странице, оно съедало треть высоты — ровно ту, ради которой сюда и
@@ -2551,55 +2523,6 @@ a.callout.lit .co-dot { fill: var(--head); }
 .spot-ring { stroke: var(--accent, var(--cyan)); stroke-width: 2; }
 .rig.spot:not(.service) .spot-rings { opacity: 1; }
 
-/* ── Лента ревизий ────────────────────────────────────────────────────────
- * Плату собирает код, значит у неё есть история — и по ней можно ходить.
- * Показываем только в сервисном режиме: это инструмент для разобранной
- * машины, на визитке он был бы лишним хромом.
- */
-/* Ленты может не быть вовсе: её строит скрипт по истории коммитов, и до
-   этого момента на разметке стоит hidden. Класс сам по себе его перебивал. */
-.timeline[hidden] { display: none; }
-
-.timeline {
-  display: flex;
-  grid-column: 1;              /* своей строкой под сценой, не рядом с ней */
-  align-items: center;
-  gap: 10px;
-  margin: 0 auto;
-  /* Ровно по сцене: та же доля колонки, тот же потолок. */
-  width: min(96%, var(--rig-w));
-  /* Вне сервисного режима лента схлопнута в ноль, а не спрятана display:
-     так её появление можно вести переходом, и места она при этом не занимает. */
-  overflow: hidden;
-  opacity: 0;
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-width: 0;
-  transform: translateY(-10px);
-  transition:
-    opacity var(--fade), transform var(--glide), max-height var(--glide),
-    padding var(--glide), border-width var(--glide), margin var(--glide);
-  padding: 8px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  /* Тот же тон, что у консоли: лента — часть той же приборной панели, а не
-     отдельная плашка, и полупрозрачный серый на светлом фоне читался грязью. */
-  background: linear-gradient(180deg, rgba(9, 34, 40, 0.92) 0%, rgba(7, 26, 31, 0.88) 100%);
-  color: var(--fg);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 0.78rem;
-}
-
-/* Развёрнута она не всегда в сервисном режиме, а пока её не убрали командой:
-   revisions off ставит .revs-off, и лента уезжает тем же переходом, каким
-   приехала. Раньше команда снимала и ставила hidden, то есть display, — а он
-   не анимируется, и лента возникала и пропадала скачком. */
-.rig.service:not(.revs-off) .timeline {
-  opacity: 1; transform: none; margin-top: 14px;
-  max-height: 60px; padding: 8px 12px; border-width: 1px;
-}
-
 /* Схема с ленты — снимок машины, а не машина. Разметка у неё тогдашняя, и
    сегодняшние правила подходят к ней не везде: до шестидесятой ревизии
    лопасти висели на <path> без своей точки вращения, а transform-box у SVG по
@@ -2614,85 +2537,8 @@ a.callout.lit .co-dot { fill: var(--head); }
 .rig.archive #board * { animation: none; }
 .rig.archive #board { pointer-events: none; }
 
-.tl-btn {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(147, 161, 161, 0.28);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition: border-color var(--fade), color var(--fade);
-}
-
-.tl-btn:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
-.tl-btn:disabled { opacity: 0.35; cursor: default; }
-
-/* Ползунок делаем сами: у нативного нет ни одного тона от нашей палитры */
-.tl-range {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 4px;
-  appearance: none;
-  border-radius: 2px;
-  background: linear-gradient(
-    to right,
-    var(--cyan) calc(var(--tl-pos, 0) * 100%),
-    rgba(147, 161, 161, 0.22) calc(var(--tl-pos, 0) * 100%)
-  );
-  cursor: pointer;
-}
-
-.tl-range::-webkit-slider-thumb {
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--cyan);
-  border: 2px solid var(--bg);
-  cursor: pointer;
-}
-
-.tl-range::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--bg);
-  border-radius: 50%;
-  background: var(--cyan);
-  cursor: pointer;
-}
-
-.tl-meta {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  max-width: 46%;
-  color: inherit;
-  text-decoration: none;
-}
-
-.tl-rev { color: var(--cyan); white-space: nowrap; }
-
-.tl-subject {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.6;
-}
-
-.tl-meta:hover .tl-subject { opacity: 0.9; }
-
 /* Пока версия грузится, плата гаснет — иначе непонятно, случилось ли что-то */
 .chassis.loading { opacity: 0.55; transition: opacity 0.18s ease; }
-
-@media (max-width: 860px) {
-  .tl-meta { display: none; }
-}
 
 /* ── screen ──────────────────────────────── */
 /* Screen of the machine: POST → BIOS Setup → top.
@@ -3176,9 +3022,7 @@ a.callout.lit .co-dot { fill: var(--head); }
  * машина ложилась плашмя заметно позже, чем приезжала.
  */
 .rig .rig-id .now { transition: opacity 0.26s ease; }
-.rig.zoom-shift .rig-id .now,
-.rig.zoom-shift .rig-side,
-.rig.zoom-shift .timeline {
+.rig.zoom-shift .rig-id .now {
     opacity: 0;
     transition: opacity 0.18s ease;
 }

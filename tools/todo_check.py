@@ -1567,14 +1567,14 @@ def l9():
             or f'кегль строк: {size and size.group(1)}, {sub and sub.group(1)}')
 
 
-@check('L4', 'лента ревизий поднимается командой, а локально сама')
+@check('L4', 'board history opens on demand from the dock or shell')
 def l4():
-    if "name: 'revisions'" not in JS:
-        return 'команды revisions нет'
-    if 'revsAsked = true' not in JS:
-        return 'команда не снимает запрет на загрузку истории'
-    return ('if (revs.length || !(LOCAL || revsAsked)) return;' in JS
-            or 'лента не спрашивает ни про локальный запуск, ни про команду')
+    if 'id="dock-history"' not in HTML or 'setHistory(timeline.hidden)' not in JS:
+        return 'no board history control in the service dock'
+    if "name: 'revisions'" not in JS or "setHistory(arg === 'on')" not in JS:
+        return 'the shell cannot open board history'
+    mode = JS[JS.index('function toggleService()'):JS.index("onBoard('svc-switch'")]
+    return not re.search(r'initTimeline\(|setHistory\(true\)', mode) or 'service mode preloads history'
 
 
 # ── S…AA. Второй круг правок ─────────────────────────────────────────────
@@ -2639,7 +2639,8 @@ def an3():
     if "'on'" not in zone or "'off'" not in zone:
         return 'разбора on/off нет'
     # Выйти из ленты, оставшись на старой схеме, нельзя: ползунка уже не будет.
-    if 'showRev(revs.length - 1)' not in zone:
+    drawer = JS[JS.index('function setHistory('):JS.index('historyButton.addEventListener')]
+    if "setHistory(arg === 'on')" not in zone or 'showRev(revs.length - 1)' not in drawer:
         return 'off не возвращает машину на текущую сборку'
     return "complete: function" in zone or 'нет дополнения по Tab'
 

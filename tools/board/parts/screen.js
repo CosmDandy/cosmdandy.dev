@@ -21,7 +21,7 @@
   // Everything that must stop answering mouse and keyboard while the screen is
   // up. The screen sits next to .chassis rather than inside it precisely so
   // that inert on the schematic does not swallow the screen along with it.
-  const SHADOWED = '.chassis, .rig-side, .timeline, .rig-id, main,' +
+  const SHADOWED = '.chassis, .service-tools, .rig-id, main,' +
                    ' .theme-switch, .assemble-btn, .zoom-btn, .sfx-btn';
   const postPane = document.getElementById('crt-post');
   const postLog = document.getElementById('crt-post-log');
@@ -105,6 +105,8 @@
     rig.classList.remove('tags-off');
     shadow(false);
     crtOpen = false;
+    crtReturn?.focus({ preventScroll: true });
+    crtReturn = null;
     dormancy();
     closeTop();
   }

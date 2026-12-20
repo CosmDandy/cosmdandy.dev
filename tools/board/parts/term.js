@@ -221,38 +221,19 @@
   cmd({
     name: 'revisions',
     group: 'МАШИНА',
-    brief: 'лента ревизий схемы',
+    brief: 'board history',
     usage: 'revisions on|off',
     complete: function (argv, i) { return i === 1 ? ['on', 'off'] : []; },
-    help: ['Схема собирается генератором, и каждая её сборка сохранена.',
-           'on поднимает ленту под машиной: ползунком по ней видно, как плата',
-           'менялась от первой ревизии до сегодняшней. off убирает ленту и',
-           'возвращает машину на текущую сборку.',
-           'Схемы качаются по одной и только пока лента поднята.'],
+    help: ['Open board history and use the arrow keys to browse snapshots.',
+           'Close history to return to the live board.'],
     run: function (ctx) {
       const arg = String(ctx.args[0] || '').toLowerCase();
-      if (arg === 'off') {
-        if (!stripUp()) return [{ t: 'лента и так убрана', c: 'muted' }];
-        // Сначала вернуть машину на сегодняшнюю сборку, и только потом убирать
-        // ленту. Наоборот нельзя: на экране осталась бы схема полугодовой
-        // давности, а ползунка, которым её меняли, уже не будет.
-        showRev(revs.length - 1);
-        setStrip(false);
-        return [{ t: 'лента убрана · схема вернулась на текущую сборку', c: 'muted' }];
-      }
-      if (arg === 'on') {
-        if (stripUp()) return [{ t: 'лента уже поднята', c: 'muted' }];
-        // Второй заход качать нечего: список ревизий уже в памяти, а схемы — в
-        // кэше по мере того, как их листали.
-        if (revs.length) { setStrip(true); return [{ t: 'лента поднята', c: 'ok' }]; }
-        revsAsked = true;
-        initTimeline();
-        // initTimeline асинхронна: сообщать об успехе сейчас нельзя. Об отказе
-        // она скажет сама, отдельной строкой, когда станет ясно.
-        return [{ t: 'загружаю историю схемы…', c: 'muted' }];
+      if (arg === 'on' || arg === 'off') {
+        setHistory(arg === 'on');
+        return [];
       }
       return [{ t: 'revisions on|off', c: 'warn' },
-              { t: 'сейчас: ' + (stripUp() ? 'поднята' : 'убрана'), c: 'muted' }];
+              { t: 'history: ' + (timeline.hidden ? 'off' : 'on'), c: 'muted' }];
     },
   });
 
@@ -318,6 +299,116 @@
 
   // ── The input field ────────────────────────────────────────────────────
   const promptInput = document.getElementById('prompt');
+  const terminal = document.getElementById('terminal');
+  const terminalButton = document.getElementById('dock-terminal');
+  const maxButton = document.getElementById('terminal-max');
+  let gesture;
+
+  function placeTerminal(frame) {
+    const { x, y, width, height } = frame;
+    Object.assign(terminal.style, {
+      left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px'
+    });
+  }
+
+  const bounded = (n, min, max) => Math.max(min, Math.min(n, max));
+  const minWidth = 360;
+  const minHeight = 178;
+  const dockSpace = 64;
+  const margin = 8;
+
+  function fitTerminal() {
+    if (terminal.hidden || terminal.classList.contains('maximized')) return;
+    const frame = state.terminal;
+    const saved = frame && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite);
+    const width = Math.min(innerWidth - dockSpace - margin,
+      saved ? Math.max(frame.width, minWidth) : bounded(Math.round(innerWidth * 0.37), 420, 640));
+    const bounds = stage.getBoundingClientRect();
+    const height = Math.min(innerHeight - margin * 2,
+      saved ? Math.max(frame.height, minHeight) : bounded(Math.round(bounds.height * 0.57), 210, 420));
+    const x = bounded(saved ? frame.x : innerWidth - width - 24, dockSpace, innerWidth - width - margin);
+    const y = bounded(saved ? frame.y : Math.round(bounds.top), margin, innerHeight - height - margin);
+    placeTerminal({ x, y, width, height });
+  }
+
+  function maximizeTerminal(on) {
+    if (on === terminal.classList.contains('maximized')) return;
+    gesture = null;
+    terminal.classList.toggle('maximized', on);
+    maxButton.title = on ? 'Restore' : 'Maximize';
+    maxButton.setAttribute('aria-label', maxButton.title + ' terminal');
+    if (on) terminal.removeAttribute('style'); else fitTerminal();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function showTerminal(on) {
+    if (!on) maximizeTerminal(false);
+    terminal.hidden = !on;
+    terminalButton.setAttribute('aria-expanded', String(on));
+    if (on) {
+      fitTerminal();
+      log.scrollTop = log.scrollHeight;
+      promptInput.focus({ preventScroll: true });
+    } else terminalButton.focus();
+  }
+
+  terminalButton.addEventListener('click', () => showTerminal(terminal.hidden));
+  document.getElementById('terminal-min').addEventListener('click', () => showTerminal(false));
+  maxButton.addEventListener('click', function () {
+    maximizeTerminal(!terminal.classList.contains('maximized'));
+    promptInput.focus({ preventScroll: true });
+  });
+  terminal.querySelector('.terminal-title').addEventListener('dblclick', function (e) {
+    if (!e.target.closest('button')) maxButton.click();
+  });
+  window.addEventListener('resize', function () {
+    gesture = null;
+    if (rig.classList.contains('service') && !rig.classList.contains('zoom')) fitTerminal();
+  });
+
+  terminal.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || !e.isPrimary || terminal.classList.contains('maximized')) return;
+    const handle = e.target.closest('.terminal-title, [data-edge]');
+    if (!handle || e.target.closest('button')) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, edge: handle.dataset.edge, start: terminal.getBoundingClientRect(),
+                x: e.clientX, y: e.clientY };
+  });
+  terminal.addEventListener('pointermove', function (e) {
+    if (!gesture || gesture.id !== e.pointerId) return;
+    const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+    if (!gesture.frame && !dx && !dy) return;
+    const { edge, start } = gesture;
+    let { left, top, right, bottom } = start;
+    if (!edge) {
+      left = bounded(left + dx, dockSpace, innerWidth - start.width - margin);
+      top = bounded(top + dy, margin, innerHeight - start.height - margin);
+      right = left + start.width;
+      bottom = top + start.height;
+    } else {
+      if (edge.includes('w')) left = bounded(left + dx, dockSpace, right - minWidth);
+      if (edge.includes('n')) top = bounded(top + dy, margin, bottom - minHeight);
+      if (edge.includes('e')) right = bounded(right + dx, left + minWidth, innerWidth - margin);
+      if (edge.includes('s')) bottom = bounded(bottom + dy, Math.min(top + minHeight, innerHeight - margin), innerHeight - margin);
+    }
+    gesture.frame = { x: left, y: top, width: right - left, height: bottom - top };
+    placeTerminal(gesture.frame);
+  });
+  terminal.addEventListener('pointerup', function (e) {
+    if (!gesture || gesture.id !== e.pointerId) return;
+    if (gesture.frame) {
+      state.terminal = gesture.frame;
+      save();
+    }
+    gesture = null;
+  });
+  terminal.addEventListener('lostpointercapture', function (e) {
+    if (gesture && gesture.id === e.pointerId) {
+      gesture = null;
+      fitTerminal();
+    }
+  });
 
   // Курсор всегда возвращается в строку. Гость щёлкает по узлу, по
   // переключателю, по кнопке панели — и после каждого такого действия фокус
@@ -330,8 +421,9 @@
   // у полей ввода.
   rig.addEventListener('click', function (e) {
     if (!rig.classList.contains('service') || rig.classList.contains('zoom')) return;
-    if (screenOpen()) return;
-    if (e.target.closest('input, textarea, a[href], [contenteditable]')) return;
+    if (screenOpen() || terminal.hidden || e.target.closest('.timeline')) return;
+    if (e.target.closest('button, input, textarea, a[href], [contenteditable], [data-edge]')) return;
+    if (log.contains(e.target) && !window.getSelection().isCollapsed) return;
     promptInput.focus({ preventScroll: true });
   });
   const ghostTyped = document.querySelector('.ghost-typed');
@@ -406,7 +498,7 @@
       }
     }
 
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();               // otherwise focus leaves for the link below
       if (takeGhost()) return;
       const cand = complete(promptInput.value);

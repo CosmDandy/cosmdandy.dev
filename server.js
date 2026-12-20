@@ -39,7 +39,8 @@
   // thirty-two memory sticks against the twenty-four actually drawn.
   const specLine = document.querySelector('.con-spec');
   if (specLine && HW.board) {
-    specLine.textContent = [
+    specLine.textContent = HW.board.model + ' · ' + HW.board.form;
+    specLine.title = [
       HW.board.model, HW.board.form,
       HW.cpu.n + '× ' + HW.cpu.short,
       HW.dimm.slots + '× ' + HW.dimm.kind,
@@ -1238,140 +1239,163 @@
   // are loaded on demand. Keeping all fourteen in the page would mean three
   // megabytes for a feature used once.
   //
-  // And it is used during development: the strip is how you compare what the
-  // board looked like earlier. A visitor to the business card has no need for
-  // it, so the revisions are not copied into the build, and the page does not
-  // even reach for them — the request would return 404 and leave a red line
-  // in the console for no reason at all.
-  const LOCAL = ['localhost', '127.0.0.1', '::1', '[::1]'].indexOf(location.hostname) >= 0;
-  // На живом сайте лента ревизий не поднимается сама: шестьдесят восемь схем
-  // по мегабайту — это не то, что гость должен качать, зайдя посмотреть
-  // визитку. Её включают командой в консоли, и включённой она остаётся до
-  // перезагрузки страницы. Локально включать нечего: там она была и есть.
-  let revsAsked = false;
   const timeline = document.getElementById('timeline');
-  const board = document.getElementById('board');
-  const tlRange = document.getElementById('tl-range');
-  const tlPrev = document.getElementById('tl-prev');
-  const tlNext = document.getElementById('tl-next');
-  const tlRev = document.getElementById('tl-rev');
-  const tlSubject = document.getElementById('tl-subject');
-  const tlMeta = document.getElementById('tl-meta');
-  const REPO = 'https://github.com/CosmDandy/cosmdandy.dev';
-
+  const revisionList = document.getElementById('revision-list');
+  const revisionStatus = document.getElementById('revision-status');
+  const revisionLink = document.getElementById('revision-link');
+  const liveButton = document.getElementById('revision-live');
+  const historyButton = document.getElementById('dock-history');
+  const layersButton = document.getElementById('dock-layers');
+  const liveBoard = document.getElementById('board');
+  let board = liveBoard;
   let revs = [];
   let revPos = -1;
-  let revLoading = false;
-  const revCache = new Map();      // sha → markup, so nothing is fetched twice
+  let revRequest;
+  const revCache = new Map();
 
-  function paintTimeline() {
-    const last = revs.length - 1;
-    tlRange.style.setProperty('--tl-pos', last > 0 ? revPos / last : 0);
-    tlPrev.disabled = revPos <= 0;
-    tlNext.disabled = revPos >= last;
-    const v = revs[revPos];
-    if (!v) return;
-    // Место в ленте, а не ревизия. Слово REV здесь было чужим: лента считает
-    // собранные схемы (их 78), а плата набита номером страницы (их 97), и две
-    // разные шкалы под одним словом читались как «интерфейс отстал». Ревизию
-    // называет сама плата — она набита на текстолите и звучит в самотесте.
-    tlRev.textContent = (revPos + 1) + '/' + revs.length + ' · ' + v.sha.toUpperCase();
-    tlSubject.textContent = v.subject;
-    tlMeta.href = REPO + '/commit/' + v.sha;
+  function paintTimeline(i) {
+    const old = revisionList.querySelector('[aria-current]');
+    if (old) {
+      old.removeAttribute('aria-current');
+      old.tabIndex = -1;
+    }
+    const selected = revisionList.querySelector('[data-rev="' + i + '"]');
+    selected.setAttribute('aria-current', 'true');
+    selected.tabIndex = 0;
+    if (revisionList.contains(document.activeElement)) selected.focus({ preventScroll: true });
+    selected.scrollIntoView({ block: 'nearest' });
+    liveButton.disabled = i === revs.length - 1;
+    liveButton.textContent = liveButton.disabled ? 'Live' : 'Back to live';
+    revisionLink.href = 'https://github.com/CosmDandy/cosmdandy.dev/commit/' + revs[i].sha;
+    revisionLink.textContent = 'View commit ' + revs[i].sha + ' ↗';
+    revisionLink.hidden = false;
   }
 
   async function showRev(i) {
-    if (revLoading || i < 0 || i >= revs.length || i === revPos) return;
     const v = revs[i];
-    revLoading = true;
-    chassis.classList.add('loading');
-    try {
+    if (!v) return;
+    revRequest?.abort();
+    chassis.classList.remove('loading');
+    revisionStatus.textContent = '';
+    paintTimeline(i);
+    if (i === revPos) return;
+    const live = i === revs.length - 1;
+    let next = liveBoard;
+    if (!live) {
       let markup = revCache.get(v.sha);
-      if (markup === undefined) {
-        const res = await fetch('history/' + v.file);
-        if (!res.ok) throw new Error(res.status);
-        markup = await res.text();
-        revCache.set(v.sha, markup);
+      if (!markup) {
+        revRequest = new AbortController();
+        const { signal } = revRequest;
+        chassis.classList.add('loading');
+        try {
+          const res = await fetch('history/' + v.file, { signal });
+          if (!res.ok) throw new Error(res.status);
+          markup = await res.text();
+          if (signal.aborted) return;
+          revCache.set(v.sha, markup);
+        } catch (err) {
+          if (signal.aborted) return;
+          paintTimeline(revPos);
+          revisionStatus.textContent = 'Could not load ' + v.sha;
+          line(revisionStatus.textContent, 'err');
+          return;
+        } finally {
+          if (!signal.aborted) chassis.classList.remove('loading');
+        }
       }
-      board.innerHTML = markup;
-      board.setAttribute('viewBox', v.viewBox);
-      // Архивная схема — снимок, а не машина. Сегодняшние стили писались под
-      // сегодняшнюю разметку, и к чужой они местами не подходят: до шестидесятой
-      // ревизии лопасти висели на <path> без своей точки вращения, а
-      // transform-box у SVG по умолчанию view-box — анимация крутила их вокруг
-      // нуля холста, и лопасти улетали в левый верхний угол. Снимку движение не
-      // нужно вовсе, а нажимать на нём нечего: это уже не та машина.
-      rig.classList.toggle('archive', i !== revs.length - 1);
-      revPos = i;
-      tlRange.value = String(i);
-      paintTimeline();
-      line('checkout ' + v.sha + ' · ' + v.subject, i === revs.length - 1 ? 'ok' : 'muted');
-    } catch (err) {
-      line('ревизия ' + v.sha + ' не загрузилась', 'err');
-    } finally {
-      chassis.classList.remove('loading');
-      revLoading = false;
+      next = liveBoard.cloneNode(false);
+      next.innerHTML = markup;
+      next.setAttribute('viewBox', v.viewBox);
+      next.setAttribute('inert', '');
     }
+    board.replaceWith(next);
+    board = next;
+    rig.classList.toggle('archive', !live);
+    revPos = i;
+    line('checkout ' + v.sha + ' · ' + v.subject, live ? 'ok' : 'muted');
   }
 
   async function initTimeline() {
-    if (revs.length || !(LOCAL || revsAsked)) return;
+    if (revs.length || timeline.hasAttribute('aria-busy')) return;
+    timeline.setAttribute('aria-busy', 'true');
+    revisionStatus.textContent = 'Loading history…';
     try {
       const res = await fetch('history/index.json');
       if (!res.ok) throw new Error(res.status);
-      revs = await res.json();
+      const index = await res.json();
+      if (index.length < 2) throw new Error('Empty history');
+      revs = index;
     } catch (err) {
-      // Молча — только когда никто не просил: на сайте без истории лента и не
-      // должна о себе напоминать. А если её позвали командой, молчание было бы
-      // враньём: человек ждёт ленту и не понимает, куда она делась.
-      if (revsAsked) line('историю схемы не отдали — на этом сайте её нет', 'err');
+      revisionStatus.textContent = 'Board history is unavailable.';
+      line(revisionStatus.textContent, 'err');
       return;
+    } finally {
+      timeline.removeAttribute('aria-busy');
     }
-    if (revs.length < 2) return;
-    // The current board is already in the page: we put it into the cache as
-    // the latest version, otherwise coming back «to today» would re-fetch
-    // what is on the screen anyway.
-    revCache.set(revs[revs.length - 1].sha, board.innerHTML);
+    revisionStatus.textContent = '';
+    for (let i = revs.length - 1; i >= 0; i--) {
+      const v = revs[i];
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.dataset.rev = i;
+      item.tabIndex = -1;
+      item.title = v.subject;
+      const meta = document.createElement('small');
+      const date = document.createElement('time');
+      date.textContent = v.date;
+      meta.append((i + 1) + '/' + revs.length + ' · ' + v.sha, date);
+      const subject = document.createElement('span');
+      subject.textContent = v.subject;
+      item.append(meta, subject);
+      revisionList.appendChild(item);
+    }
     revPos = revs.length - 1;
-    tlRange.max = String(revs.length - 1);
-    tlRange.value = String(revPos);
-    setStrip(true);
-    paintTimeline();
+    paintTimeline(revPos);
   }
 
-  // Лента ездит переходом, а не появляется скачком. Всё для этого в стилях уже
-  // написано: сама .timeline схлопнута в ноль, а .rig.service её разворачивает.
-  // Сводил это на нет атрибут hidden — он ставит display: none, а display не
-  // анимируется: первый кадр после его снятия берёт конечные значения как есть,
-  // и лента возникала разом. Поэтому hidden оставлен только за «истории нет
-  // вовсе», а показ и уборка идут классом, который в переход попадает.
-  function setStrip(on) {
-    if (!on) { rig.classList.add('revs-off'); return; }
-    if (timeline.hidden) {
-      // Между снятием display: none и снятием класса нужен замер раскладки:
-      // иначе браузер сольёт оба изменения в один кадр, и перехода снова не
-      // будет — это тот же случай, только на первом показе.
-      rig.classList.add('revs-off');
-      timeline.hidden = false;
-      void timeline.offsetHeight;
+  function setHistory(on) {
+    historyButton.setAttribute('aria-expanded', String(on));
+    timeline.hidden = !on;
+    if (on) {
+      layersButton.setAttribute('aria-expanded', 'false');
+      maximizeTerminal(false);
+      initTimeline();
+      revisionList.scrollTop = 0;
+    } else {
+      showRev(revs.length - 1);
     }
-    rig.classList.remove('revs-off');
   }
 
-  function stripUp() {
-    return !timeline.hidden && !rig.classList.contains('revs-off');
-  }
-
-  tlRange.addEventListener('input', function () { showRev(Number(tlRange.value)); });
-  tlPrev.addEventListener('click', function () { showRev(revPos - 1); });
-  tlNext.addEventListener('click', function () { showRev(revPos + 1); });
-  // Arrows are handier than the mouse, but only while the strip is on screen
-  document.addEventListener('keydown', function (e) {
-    if (!stripUp() || !rig.classList.contains('service')) return;
-    if (e.target.closest('input, textarea')) return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); showRev(revPos - 1); }
-    if (e.key === 'ArrowRight') { e.preventDefault(); showRev(revPos + 1); }
+  historyButton.addEventListener('click', () => setHistory(timeline.hidden));
+  document.getElementById('history-close').addEventListener('click', function () {
+    setHistory(false);
+    historyButton.focus();
   });
+  liveButton.addEventListener('click', () => showRev(revs.length - 1));
+  revisionList.addEventListener('click', function (e) {
+    const item = e.target.closest('[data-rev]');
+    if (item) showRev(Number(item.dataset.rev));
+  });
+  document.addEventListener('keydown', function (e) {
+    if (timeline.hidden || !revs.length || screenOpen() || terminal.classList.contains('maximized')) return;
+    if (e.target.closest('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    const i = Number(revisionList.querySelector('[aria-current]').dataset.rev);
+    showRev(i + delta);
+  });
+
+  layersButton.addEventListener('click', function () {
+    if (!timeline.hidden) setHistory(false);
+    layersButton.setAttribute('aria-expanded', String(layersButton.getAttribute('aria-expanded') !== 'true'));
+  });
+  document.getElementById('dock-diagnostics').addEventListener('click', function () {
+    if (!timeline.hidden) setHistory(false);
+    layersButton.setAttribute('aria-expanded', 'false');
+    toggleLp();
+  });
+  document.getElementById('dock-exit').addEventListener('click', toggleService);
 
   // The self-test is printed by the screen: the lines go both to it and to
   // the console — as on a machine with a monitor attached and SOL open. The
@@ -1474,6 +1498,7 @@
   const lpTab = document.getElementById('lp-tab');
   function toggleLp() {
     const on = rig.classList.toggle('lp-open');
+    document.getElementById('dock-diagnostics').setAttribute('aria-pressed', String(on));
     line(on ? 'light path: extended' : 'light path: retracted', 'muted');
   }
   lpTab.addEventListener('click', toggleLp);
@@ -1790,14 +1815,20 @@
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
-    line(on ? 'service mode engaged · терминал и диагностика' : 'service mode released',
+    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
-    if (on) initTimeline();     // the strip is only for a stripped-down machine
+    if (on) {
+      if (!rig.classList.contains('zoom')) showTerminal(true);
+      return;
+    }
+    if (!timeline.hidden) setHistory(false);
+    layersButton.setAttribute('aria-expanded', 'false');
+    maximizeTerminal(false);
     // The diagnostics panel does not slide out by itself: in service mode it
     // is not always wanted, and it takes up a lot of room. Closing it on the
     // way out is another matter: outside service mode there is no reason for
     // it to hang there.
-    if (!on && rig.classList.contains('lp-open')) toggleLp();
+    if (rig.classList.contains('lp-open')) toggleLp();
     // Лупа живёт только внутри сервисного режима: разбирает узлы он, а она
     // лишь показывает их вблизи. Раньше связь была односторонней — кнопка лупы
     // включала режим, а выключатель на плате гасил режим и оставлял машину
@@ -1806,22 +1837,20 @@
     // Рекурсии здесь нет: setZoom снимает класс zoom прежде, чем сам дёрнет
     // toggleService, и его собственная проверка к этому моменту уже не
     // срабатывает.
-    if (!on && rig.classList.contains('zoom')) setZoom(false);
-    if (!on) {
-      // Assemble the machine completely: a unit could have been left at an
-      // intermediate step too — with a drive latch flipped open or a heatsink
-      // taken off.
-      //
-      // Возврат идёт одним общим движением: класс на время переключает узлы с
-      // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
-      // разом, читаются рывком.
-      rig.classList.add('stowing');
-      stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
-      chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
-        p.classList.remove('pulled', 'opened', 'unlatched');
-      });
-      updateFault();
-    }
+    if (rig.classList.contains('zoom')) setZoom(false);
+    // Assemble the machine completely: a unit could have been left at an
+    // intermediate step too — with a drive latch flipped open or a heatsink
+    // taken off.
+    //
+    // Возврат идёт одним общим движением: класс на время переключает узлы с
+    // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
+    // разом, читаются рывком.
+    rig.classList.add('stowing');
+    stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
+    chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
+      p.classList.remove('pulled', 'opened', 'unlatched');
+    });
+    updateFault();
   }
   onBoard('svc-switch', toggleService);
 
@@ -1840,8 +1869,16 @@
     if (e.key !== 'Escape') return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
-    if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
-    if (rig.classList.contains('zoom')) setZoom(false); else toggleService();
+    if (e.target === promptInput && ghostRest.textContent) return;
+    if (rig.classList.contains('zoom')) setZoom(false);
+    else if (terminal.classList.contains('maximized')) maximizeTerminal(false);
+    else if (!timeline.hidden) {
+      setHistory(false);
+      historyButton.focus();
+    } else if (layersButton.getAttribute('aria-expanded') === 'true') {
+      layersButton.setAttribute('aria-expanded', 'false');
+    } else if (e.target === promptInput) promptInput.blur();
+    else toggleService();
   }, true);
 
   // The registry of units. Every block says for itself what it is called in
@@ -2251,38 +2288,19 @@
   cmd({
     name: 'revisions',
     group: 'МАШИНА',
-    brief: 'лента ревизий схемы',
+    brief: 'board history',
     usage: 'revisions on|off',
     complete: function (argv, i) { return i === 1 ? ['on', 'off'] : []; },
-    help: ['Схема собирается генератором, и каждая её сборка сохранена.',
-           'on поднимает ленту под машиной: ползунком по ней видно, как плата',
-           'менялась от первой ревизии до сегодняшней. off убирает ленту и',
-           'возвращает машину на текущую сборку.',
-           'Схемы качаются по одной и только пока лента поднята.'],
+    help: ['Open board history and use the arrow keys to browse snapshots.',
+           'Close history to return to the live board.'],
     run: function (ctx) {
       const arg = String(ctx.args[0] || '').toLowerCase();
-      if (arg === 'off') {
-        if (!stripUp()) return [{ t: 'лента и так убрана', c: 'muted' }];
-        // Сначала вернуть машину на сегодняшнюю сборку, и только потом убирать
-        // ленту. Наоборот нельзя: на экране осталась бы схема полугодовой
-        // давности, а ползунка, которым её меняли, уже не будет.
-        showRev(revs.length - 1);
-        setStrip(false);
-        return [{ t: 'лента убрана · схема вернулась на текущую сборку', c: 'muted' }];
-      }
-      if (arg === 'on') {
-        if (stripUp()) return [{ t: 'лента уже поднята', c: 'muted' }];
-        // Второй заход качать нечего: список ревизий уже в памяти, а схемы — в
-        // кэше по мере того, как их листали.
-        if (revs.length) { setStrip(true); return [{ t: 'лента поднята', c: 'ok' }]; }
-        revsAsked = true;
-        initTimeline();
-        // initTimeline асинхронна: сообщать об успехе сейчас нельзя. Об отказе
-        // она скажет сама, отдельной строкой, когда станет ясно.
-        return [{ t: 'загружаю историю схемы…', c: 'muted' }];
+      if (arg === 'on' || arg === 'off') {
+        setHistory(arg === 'on');
+        return [];
       }
       return [{ t: 'revisions on|off', c: 'warn' },
-              { t: 'сейчас: ' + (stripUp() ? 'поднята' : 'убрана'), c: 'muted' }];
+              { t: 'history: ' + (timeline.hidden ? 'off' : 'on'), c: 'muted' }];
     },
   });
 
@@ -2348,6 +2366,116 @@
 
   // ── The input field ────────────────────────────────────────────────────
   const promptInput = document.getElementById('prompt');
+  const terminal = document.getElementById('terminal');
+  const terminalButton = document.getElementById('dock-terminal');
+  const maxButton = document.getElementById('terminal-max');
+  let gesture;
+
+  function placeTerminal(frame) {
+    const { x, y, width, height } = frame;
+    Object.assign(terminal.style, {
+      left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px'
+    });
+  }
+
+  const bounded = (n, min, max) => Math.max(min, Math.min(n, max));
+  const minWidth = 360;
+  const minHeight = 178;
+  const dockSpace = 64;
+  const margin = 8;
+
+  function fitTerminal() {
+    if (terminal.hidden || terminal.classList.contains('maximized')) return;
+    const frame = state.terminal;
+    const saved = frame && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite);
+    const width = Math.min(innerWidth - dockSpace - margin,
+      saved ? Math.max(frame.width, minWidth) : bounded(Math.round(innerWidth * 0.37), 420, 640));
+    const bounds = stage.getBoundingClientRect();
+    const height = Math.min(innerHeight - margin * 2,
+      saved ? Math.max(frame.height, minHeight) : bounded(Math.round(bounds.height * 0.57), 210, 420));
+    const x = bounded(saved ? frame.x : innerWidth - width - 24, dockSpace, innerWidth - width - margin);
+    const y = bounded(saved ? frame.y : Math.round(bounds.top), margin, innerHeight - height - margin);
+    placeTerminal({ x, y, width, height });
+  }
+
+  function maximizeTerminal(on) {
+    if (on === terminal.classList.contains('maximized')) return;
+    gesture = null;
+    terminal.classList.toggle('maximized', on);
+    maxButton.title = on ? 'Restore' : 'Maximize';
+    maxButton.setAttribute('aria-label', maxButton.title + ' terminal');
+    if (on) terminal.removeAttribute('style'); else fitTerminal();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function showTerminal(on) {
+    if (!on) maximizeTerminal(false);
+    terminal.hidden = !on;
+    terminalButton.setAttribute('aria-expanded', String(on));
+    if (on) {
+      fitTerminal();
+      log.scrollTop = log.scrollHeight;
+      promptInput.focus({ preventScroll: true });
+    } else terminalButton.focus();
+  }
+
+  terminalButton.addEventListener('click', () => showTerminal(terminal.hidden));
+  document.getElementById('terminal-min').addEventListener('click', () => showTerminal(false));
+  maxButton.addEventListener('click', function () {
+    maximizeTerminal(!terminal.classList.contains('maximized'));
+    promptInput.focus({ preventScroll: true });
+  });
+  terminal.querySelector('.terminal-title').addEventListener('dblclick', function (e) {
+    if (!e.target.closest('button')) maxButton.click();
+  });
+  window.addEventListener('resize', function () {
+    gesture = null;
+    if (rig.classList.contains('service') && !rig.classList.contains('zoom')) fitTerminal();
+  });
+
+  terminal.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || !e.isPrimary || terminal.classList.contains('maximized')) return;
+    const handle = e.target.closest('.terminal-title, [data-edge]');
+    if (!handle || e.target.closest('button')) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, edge: handle.dataset.edge, start: terminal.getBoundingClientRect(),
+                x: e.clientX, y: e.clientY };
+  });
+  terminal.addEventListener('pointermove', function (e) {
+    if (!gesture || gesture.id !== e.pointerId) return;
+    const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+    if (!gesture.frame && !dx && !dy) return;
+    const { edge, start } = gesture;
+    let { left, top, right, bottom } = start;
+    if (!edge) {
+      left = bounded(left + dx, dockSpace, innerWidth - start.width - margin);
+      top = bounded(top + dy, margin, innerHeight - start.height - margin);
+      right = left + start.width;
+      bottom = top + start.height;
+    } else {
+      if (edge.includes('w')) left = bounded(left + dx, dockSpace, right - minWidth);
+      if (edge.includes('n')) top = bounded(top + dy, margin, bottom - minHeight);
+      if (edge.includes('e')) right = bounded(right + dx, left + minWidth, innerWidth - margin);
+      if (edge.includes('s')) bottom = bounded(bottom + dy, Math.min(top + minHeight, innerHeight - margin), innerHeight - margin);
+    }
+    gesture.frame = { x: left, y: top, width: right - left, height: bottom - top };
+    placeTerminal(gesture.frame);
+  });
+  terminal.addEventListener('pointerup', function (e) {
+    if (!gesture || gesture.id !== e.pointerId) return;
+    if (gesture.frame) {
+      state.terminal = gesture.frame;
+      save();
+    }
+    gesture = null;
+  });
+  terminal.addEventListener('lostpointercapture', function (e) {
+    if (gesture && gesture.id === e.pointerId) {
+      gesture = null;
+      fitTerminal();
+    }
+  });
 
   // Курсор всегда возвращается в строку. Гость щёлкает по узлу, по
   // переключателю, по кнопке панели — и после каждого такого действия фокус
@@ -2360,8 +2488,9 @@
   // у полей ввода.
   rig.addEventListener('click', function (e) {
     if (!rig.classList.contains('service') || rig.classList.contains('zoom')) return;
-    if (screenOpen()) return;
-    if (e.target.closest('input, textarea, a[href], [contenteditable]')) return;
+    if (screenOpen() || terminal.hidden || e.target.closest('.timeline')) return;
+    if (e.target.closest('button, input, textarea, a[href], [contenteditable], [data-edge]')) return;
+    if (log.contains(e.target) && !window.getSelection().isCollapsed) return;
     promptInput.focus({ preventScroll: true });
   });
   const ghostTyped = document.querySelector('.ghost-typed');
@@ -2436,7 +2565,7 @@
       }
     }
 
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();               // otherwise focus leaves for the link below
       if (takeGhost()) return;
       const cand = complete(promptInput.value);
@@ -4167,7 +4296,7 @@
   // Everything that must stop answering mouse and keyboard while the screen is
   // up. The screen sits next to .chassis rather than inside it precisely so
   // that inert on the schematic does not swallow the screen along with it.
-  const SHADOWED = '.chassis, .rig-side, .timeline, .rig-id, main,' +
+  const SHADOWED = '.chassis, .service-tools, .rig-id, main,' +
                    ' .theme-switch, .assemble-btn, .zoom-btn, .sfx-btn';
   const postPane = document.getElementById('crt-post');
   const postLog = document.getElementById('crt-post-log');
@@ -4251,6 +4380,8 @@
     rig.classList.remove('tags-off');
     shadow(false);
     crtOpen = false;
+    crtReturn?.focus({ preventScroll: true });
+    crtReturn = null;
     dormancy();
     closeTop();
   }
