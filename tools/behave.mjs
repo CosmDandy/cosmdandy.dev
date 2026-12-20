@@ -665,11 +665,11 @@ const early = await inspect.evaluate(async () => {
   const after = marker.getBoundingClientRect();
   marker.remove();
   return { handled: click.defaultPrevented, drift: Math.hypot(after.x - before.x, after.y - before.y),
-           scale: board.getBoundingClientRect().width / width, stable: board.clientWidth === width };
+           width, scale: board.getBoundingClientRect().width / width };
 });
 check('the first shift-click during entry keeps the tilted target',
-      early.handled && early.drift < 3 && Math.abs(early.scale - 1.6) < 0.002 && early.stable, JSON.stringify(early));
-const returned = await inspect.evaluate(async () => {
+      early.handled && early.drift < 3 && Math.abs(early.scale - 1.6) < 0.002, JSON.stringify(early));
+const zoomBurst = count => inspect.evaluate(async ([count, width]) => {
   const stage = document.querySelector('.stage');
   const board = document.getElementById('board');
   const step = () => board.dispatchEvent(new MouseEvent('click', {
@@ -678,15 +678,22 @@ const returned = await inspect.evaluate(async () => {
   step();
   const [first] = stage.getAnimations();
   await new Promise(requestAnimationFrame);
-  step();
+  for (let i = 1; i < count; i++) step();
+  const held = first?.playState === 'paused' && stage.getAnimations().length === 1;
+  for (let i = 0; i < 8 && first?.playState === 'paused'; i++) await new Promise(requestAnimationFrame);
   const moves = stage.getAnimations();
-  const replaced = first?.playState === 'idle' && moves.length === 1 && moves[0] !== first;
-  await Promise.all(moves.map(a => a.finished));
-  return { replaced, running: stage.getAnimations().length,
-           scale: board.getBoundingClientRect().width / board.clientWidth };
-});
+  const replaced = held && first.playState === 'idle' && moves.length === 1 && moves[0] !== first;
+  const timing = moves[0]?.effect.getComputedTiming();
+  const handoff = timing?.delay > 0 && timing.fill === 'backwards' &&
+                  Math.abs(timing.endTime - first.effect.getComputedTiming().endTime) < 0.001;
+  if (replaced) await moves[0].finished;
+  return { replaced, handoff, running: stage.getAnimations().length,
+           scale: board.getBoundingClientRect().width / width };
+}, [count, early.width]);
+const returned = await zoomBurst(2);
 check('a second shift-click interrupts magnification and settles at overview',
-      returned.replaced && !returned.running && Math.abs(returned.scale - 1) < 0.002, JSON.stringify(returned));
+      returned.replaced && returned.handoff && !returned.running && Math.abs(returned.scale - 1) < 0.002,
+      JSON.stringify(returned));
 const riserEdge = await inspect.evaluateHandle(() => {
   const part = document.querySelector('#board [data-riser="1"]');
   const rect = part.querySelector('.pick-body').getBoundingClientRect();
@@ -707,12 +714,25 @@ const left = await riserEdge.jsonValue();
 check('the upper riser stays hovered at its lower edge after zooming out',
       held.events.join() === 'mouseenter' && left.events.join() === 'mouseenter,mouseleave', JSON.stringify(left));
 await riserEdge.dispose();
-await inspect.keyboard.press('Escape');
+const burst = await zoomBurst(3);
+check('a burst of three shift-clicks leaves a single transition back to overview',
+      burst.replaced && burst.handoff && !burst.running && Math.abs(burst.scale - 1) < 0.002,
+      JSON.stringify(burst));
+await inspect.evaluate(() => {
+  const stage = document.querySelector('.stage');
+  for (let i = 0; i < 2; i++) stage.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, shiftKey: true, clientX: 660, clientY: 410
+  }));
+  stage.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+});
 await inspect.locator('#rig:not(.zoom):not(.zooming)').waitFor();
+check('Escape discards the queued zoom step', await inspect.evaluate(() =>
+  !document.querySelector('.stage').style.width && !document.querySelector('#rig.zoom-max')), 'stale zoom');
 await inspect.locator('#zoom-btn').click();
 await inspect.locator('#rig.zoom:not(.zooming) .stage').waitFor();
 const focus = await inspect.evaluate(async () => {
   const board = document.getElementById('board');
+  const width = board.getBoundingClientRect().width;
   const dimm = board.querySelector('.dimm .pick-body');
   const x = 660, y = 410;
   const anchor = new DOMPoint(x, y).matrixTransform(board.getScreenCTM().inverse());
@@ -720,19 +740,28 @@ const focus = await inspect.evaluate(async () => {
   await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
   const point = anchor.matrixTransform(board.getScreenCTM());
   return { drift: Math.hypot(point.x - x, point.y - y), pulled: !!board.querySelector('.pulled'),
-           zoom: board.getBoundingClientRect().width / board.clientWidth };
+           width, zoom: board.getBoundingClientRect().width / width };
 });
 check('shift-click zooms without pulling the DIMM or moving the target',
       Math.abs(focus.zoom - 1.6) < 0.002 && !focus.pulled && focus.drift < 1, JSON.stringify(focus));
 await inspect.keyboard.down('Shift');
 await inspect.mouse.click(660, 410);
 await inspect.keyboard.up('Shift');
-const maxZoom = await inspect.evaluate(async () => {
+const maxZoom = await inspect.evaluate(async width => {
   const board = document.getElementById('board');
   await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
-  return board.getBoundingClientRect().width / board.clientWidth;
-});
-check('maximum zoom scales the drawing without relaying out its SVG', Math.abs(maxZoom - 2.4) < 0.002, maxZoom);
+  return { visible: board.getBoundingClientRect().width / width, native: board.clientWidth / width,
+           hint: getComputedStyle(document.getElementById('rig-body')).willChange };
+}, focus.width);
+check('maximum zoom draws the SVG at full resolution without a persistent transform layer',
+      Math.abs(maxZoom.visible - 2.4) < 0.002 && Math.abs(maxZoom.native - 2.4) < 0.002 &&
+      !maxZoom.hint.includes('transform'), JSON.stringify(maxZoom));
+const masks = await inspect.evaluate(() => Array.from(document.querySelectorAll('#board mask[id^="rear-"], #board mask[id^="riser-"]'), mask => {
+  const field = mask.querySelector('rect');
+  return ['x', 'y', 'width', 'height'].every(key => mask[key].baseVal.value === field[key].baseVal.value);
+}));
+check('rear panel and riser masks are bounded by their metal sheets',
+      masks.length === 4 && masks.every(Boolean), JSON.stringify(masks));
 const overshoot = await inspect.evaluate(() => {
   const field = document.getElementById('rig-body');
   const board = field.querySelector('.stage');
@@ -1218,18 +1247,20 @@ check('после ползунка обе кнопки крышки живы', l
 await slide(0);
 await tap6('#zoom-btn');
 await p6.locator('#rig.zoom:not(.zooming) #board').waitFor();
+const archiveWidth = await p6.locator('#board').evaluate(board => board.getBoundingClientRect().width);
 await p6.keyboard.down('Shift');
 await p6.mouse.click(750, 470, { clickCount: 2 });
 await p6.keyboard.up('Shift');
+await p6.locator('#rig.zoom-max').waitFor({ state: 'attached' });
 await p6.evaluate(() => Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished)));
 await p6.keyboard.press('ArrowRight');
 await p6.waitForFunction(() => document.getElementById('tl-range').value === '1');
-const archiveFit = await p6.evaluate(() => {
+const archiveFit = await p6.evaluate(width => {
   const board = document.getElementById('board');
   const rect = board.getBoundingClientRect();
-  return { scale: rect.width / board.clientWidth,
+  return { scale: rect.width / width,
            gap: document.querySelector('.stage').getBoundingClientRect().height - rect.height };
-});
+}, archiveWidth);
 check('changing revision at maximum zoom updates the scroll bounds',
       Math.abs(archiveFit.scale - 2.4) < 0.002 && Math.abs(archiveFit.gap) < 1, JSON.stringify(archiveFit));
 await p6.close();

@@ -1322,7 +1322,6 @@ body.zoom { overflow: hidden; }
     position: fixed;
     inset: 0;
     max-width: none;
-    will-change: transform;
     overflow-anchor: none;
     overscroll-behavior: none;
     z-index: 3;
@@ -1341,13 +1340,6 @@ body.zoom { overflow: hidden; }
         var(--bg);
 }
 .rig.zoom .rig-body::-webkit-scrollbar { width: 0; height: 0; }
-.rig.zoom .rig-glow {
-    filter: none;
-    inset: -42% -20%;
-    mask-image: linear-gradient(to right, transparent, black 30% 70%, transparent),
-                linear-gradient(to bottom, transparent, black 33% 67%, transparent);
-    mask-composite: intersect;
-}
 /* Курсор поля задан в конце файла, вместе с остальным поведением shift. */
 
 /* Сама машина. Ширина задаётся множителем, а не потолком: щелчок увеличивает
@@ -1379,7 +1371,6 @@ body.zoom { overflow: hidden; }
    картинкой. Рассматривают её плоской, иначе дальний край втрое мельче
    ближнего и подписи на нём не читаются. */
 .rig.zoom .chassis {
-    width: var(--rig-w);
     margin: 0;
     transform: none;
     will-change: auto;

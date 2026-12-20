@@ -207,7 +207,8 @@ def rear_wall(holes, cutouts, keepouts=()):
 
     # Маска: белое поле листа, чёрным — соты, окна и проёмы. Всё чёрное в
     # маске это дырка, сквозь неё видно то, что лежит под листом.
-    field = f'<rect x="{x0 - 2}" y="{top - 2}" width="{w + 4}" height="{bot - top + 4}" fill="#fff"/>'
+    bounds = f'x="{x0 - 2}" y="{top - 2}" width="{w + 4}" height="{bot - top + 4}"'
+    field = f'<rect {bounds} fill="#fff"/>'
     mask, plate = [field], [field]
     ribs = []
 
@@ -265,9 +266,9 @@ def rear_wall(holes, cutouts, keepouts=()):
     # съела бы как раз то, что рисует. А без обрезки кромки сот ложились поверх
     # карт, стоящих в проёмах: лист рисуется одним прямоугольником, и его сетка
     # шла по всей его площади, включая вырезы.
-    return ('<defs><mask id="rear-perf" maskUnits="userSpaceOnUse">'
+    return (f'<defs><mask id="rear-perf" maskUnits="userSpaceOnUse" {bounds}>'
             + ''.join(mask) + '</mask>'
-            + '<mask id="rear-plate" maskUnits="userSpaceOnUse">'
+            + f'<mask id="rear-plate" maskUnits="userSpaceOnUse" {bounds}>'
             + ''.join(plate) + '</mask></defs>'
             + f'<rect x="{x0}" y="{top}" width="{w}" height="{bot - top}" rx="2" '
               f'fill="{STEEL}" stroke="rgba(147,161,161,0.34)" stroke-width="1.1" '

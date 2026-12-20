@@ -505,7 +505,6 @@
       }
       board.innerHTML = markup;
       board.setAttribute('viewBox', v.viewBox);
-      if (zoomStep) applyZoom();
       // Архивная схема — снимок, а не машина. Сегодняшние стили писались под
       // сегодняшнюю разметку, и к чужой они местами не подходят: до шестидесятой
       // ревизии лопасти висели на <path> без своей точки вращения, а
@@ -975,15 +974,17 @@
   const stage = rigBody.querySelector('.stage');
   let zoomStep = 0;
   let zoomAnim;
+  let queuedZoom;
   let flight = [];
 
-  function applyZoom() {
-    const scale = ZOOM_STEPS[zoomStep];
-    const box = board.viewBox.baseVal;
-    stage.style.width = zoomStep ? `calc(var(--rig-w) * ${scale})` : '';
-    stage.style.aspectRatio = zoomStep ? `${box.width} / ${box.height}` : '';
-    chassis.style.scale = zoomStep ? scale : '';
-    chassis.style.transformOrigin = zoomStep ? '0 0' : '';
+  function cancelZoom() {
+    zoomAnim?.cancel();
+    zoomAnim = queuedZoom = null;
+  }
+
+  function applyZoom(step) {
+    zoomStep = step;
+    stage.style.width = step ? `calc(var(--rig-w) * ${ZOOM_STEPS[step]})` : '';
     rig.classList.toggle('zoom-max', zoomStep === ZOOM_STEPS.length - 1);
   }
 
@@ -1005,24 +1006,13 @@
   const FLY = 550;
   const FLY_SEL = '.stage, .rig-id h2, .rig-id .bio';
 
-  function moveFrom(el, before, after, duration) {
+  function moveFrom(el, before, after, duration, delay = 0) {
     const dx = before.left - after.left, dy = before.top - after.top;
     const scale = before.width / after.width;
-    const motion = el.animate({
+    return el.animate({
       transformOrigin: ['0 0', '0 0'],
       transform: ['translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', 'none']
-    }, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-    if (el === stage) {
-      motion.pause();
-      const start = performance.now();
-      requestAnimationFrame(function advance(now) {
-        if (motion.playState !== 'paused') return;
-        if (now - start >= duration) return motion.finish();
-        motion.currentTime = Math.max(0, now - start);
-        requestAnimationFrame(advance);
-      });
-    }
-    return motion;
+    }, { duration: duration - delay, delay, fill: 'backwards', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 
   function endFlight() {
@@ -1037,8 +1027,7 @@
   function changeMode(on) {
     rig.classList.toggle('zoom', on);
     document.body.classList.toggle('zoom', on);
-    zoomStep = 0;
-    applyZoom();
+    applyZoom(0);
     if (!on) armZoom(false);
     if (rig.classList.contains('service') !== on) toggleService();
     rigBody.scrollTo(0, 0);
@@ -1049,7 +1038,7 @@
     const parts = immediate || reduced ? [] : Array.from(rig.querySelectorAll(FLY_SEL),
       el => ({ el, before: el.getBoundingClientRect() }));
     endFlight();
-    zoomAnim?.cancel();
+    cancelZoom();
     endDrag();
     hideLinkHint();
     zoomBtn.setAttribute('aria-pressed', String(on));
@@ -1108,6 +1097,7 @@
   // приближение уводит взгляд с того, на что смотрели.
   // ── Приближение ────────────────────────────────────────────────────────
   const ZOOM_MS = 340;
+  const ZOOM_HANDOFF_MS = 34;
 
   let centre;
   function rememberCentre() {
@@ -1120,33 +1110,48 @@
   }, { passive: true });
 
   window.addEventListener('resize', function () {
+    cancelZoom();
     if (!zoomStep || !wide.matches) return;
-    zoomAnim?.cancel();
     rigBody.scrollTo(stage.offsetLeft + centre[0] * stage.offsetWidth - rigBody.clientWidth / 2,
                      stage.offsetTop + centre[1] * stage.offsetHeight - rigBody.clientHeight / 2);
     rememberCentre();
   });
 
-  function zoomTo(step, event) {
+  async function advanceZoom(event) {
+    const step = ((queuedZoom?.step ?? zoomStep) + 1) % ZOOM_STEPS.length;
+    const motion = zoomAnim;
+    if (queuedZoom) {
+      queuedZoom = { step, event };
+      return;
+    }
+    if (motion?.playState !== 'running') return zoomTo(step, event);
+    queuedZoom = { step, event };
+    motion.pause();
+    try { await motion.ready; } catch { return; }
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    if (zoomAnim === motion) zoomTo(queuedZoom.step, queuedZoom.event, ZOOM_HANDOFF_MS);
+  }
+
+  function zoomTo(step, event, delay) {
     const { clientX: cx, clientY: cy } = event;
     const before = stage.getBoundingClientRect();
     const tilted = flight.length && board.contains(event.target);
     const x = tilted ? event.offsetX / board.clientWidth : (cx - before.left) / before.width;
     const y = tilted ? event.offsetY / board.clientHeight : (cy - before.top) / before.height;
-    zoomAnim?.cancel();
+    cancelZoom();
     if (flight.length) {
       for (const a of chassis.getAnimations()) if (a.transitionProperty === 'transform') a.finish();
       endFlight();
       before.x = cx - before.width * x;
       before.y = cy - before.height * y;
     }
-    zoomStep = step;
-    applyZoom();
+    applyZoom(step);
     const rect = stage.getBoundingClientRect();
     rigBody.scrollTo(rigBody.scrollLeft + rect.left + rect.width * x - cx,
                      rigBody.scrollTop + rect.top + rect.height * y - cy);
     if (zoomStep) rememberCentre();
-    if (!reduced) zoomAnim = moveFrom(stage, before, stage.getBoundingClientRect(), ZOOM_MS);
+    if (!reduced) zoomAnim = moveFrom(stage, before, stage.getBoundingClientRect(), ZOOM_MS, delay);
     if (linkHint?.classList.contains('on')) placeHint(zoomHint(), cx, cy);
   }
 
@@ -1156,7 +1161,7 @@
     } else {
       if (!rig.classList.contains('zoom') || !e.shiftKey || screenOpen() ||
           e.target.closest('a, button, [role="button"], input, textarea')) return;
-      zoomTo((zoomStep + 1) % ZOOM_STEPS.length, e);
+      advanceZoom(e);
     }
     e.preventDefault();
     e.stopPropagation();
