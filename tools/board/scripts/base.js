@@ -506,7 +506,6 @@
           if (signal.aborted) return;
           paintTimeline(revPos);
           revisionStatus.textContent = 'Could not load ' + v.sha;
-          line(revisionStatus.textContent, 'err');
           return;
         } finally {
           if (!signal.aborted) chassis.classList.remove('loading');
@@ -521,7 +520,7 @@
     board = next;
     rig.classList.toggle('archive', !live);
     revPos = i;
-    line('checkout ' + v.sha + ' · ' + v.subject, live ? 'ok' : 'muted');
+    syncTerminals();
   }
 
   async function initTimeline() {
@@ -536,7 +535,6 @@
       revs = index;
     } catch (err) {
       revisionStatus.textContent = 'Board history is unavailable.';
-      line(revisionStatus.textContent, 'err');
       return;
     } finally {
       timeline.removeAttribute('aria-busy');

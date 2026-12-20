@@ -1354,6 +1354,7 @@ await p6.locator('#dock-history').click();
 check('the dock reopens history', await menu.isVisible(), 'timeline');
 
 // Ревизия 58 (в ленте — 59-я) — последняя, где лопасти были на <path>.
+const beforeBrowse = await p6.locator('#log').textContent();
 await slide(58);
 const arch = await p6.evaluate(() => {
   const el = document.querySelector('#board .fan-blades');
@@ -1366,15 +1367,31 @@ const arch = await p6.evaluate(() => {
 check('архивная схема не анимируется', arch && arch.anim === 'none', JSON.stringify(arch));
 check('лопасти архивной схемы остаются на месте', arch && arch.inside, JSON.stringify(arch));
 check('архивная схема помечена снимком', await rigHas('archive'), 'archive');
+await p6.locator('#dock-terminal').click();
+const archiveLabel = 'Archive · ' + (await p6.locator('#revision-link').getAttribute('href')).split('/').pop();
+check('restored terminal shows the displayed revision without logging it',
+      await term.locator('.con-rev').innerText() === archiveLabel && await term.locator('.con-up').isHidden() &&
+      await p6.locator('#log').textContent() === beforeBrowse, archiveLabel);
+await command6('term');
+check('a new terminal inherits the archive label', await p6.locator('#terminal-2 .con-rev').innerText() === archiveLabel, archiveLabel);
+const logs6 = () => p6.locator('.console-log').allTextContents();
+const beforeLive = await logs6();
 
 // И назад на сегодняшнюю: она снова живая машина, и её кнопки работают.
 await p6.locator('#revision-live').click();
 check('Live restores the board without closing history', !(await rigHas('archive')) && await menu.isVisible(), 'live');
+check('Live restores uptime in both terminals', await p6.locator('.con-rev:visible').count() === 0 &&
+      await p6.locator('.con-up:visible').count() === 2, 'uptime');
 await slide(58);
 check('returning to a cached revision does not fetch another snapshot', historyRequests.length === 2, historyRequests);
 await p6.locator('#dock-history').click();
 await menu.waitFor({ state: 'hidden' });
 check('closing history from the dock restores the live board', !(await rigHas('archive')), 'archive');
+check('browsing history leaves all terminal logs unchanged', await p6.locator('.con-rev:visible').count() === 0 &&
+      JSON.stringify(await logs6()) === JSON.stringify(beforeLive), 'logs');
+await command6('exit');
+await p6.locator('#terminal-min').click();
+await term.waitFor({ state: 'hidden' });
 await clickTab();
 check('the hardware still responds after leaving history', await rigHas('lp-open'), 'lp-open');
 check('сегодняшняя схема снова машина, а не снимок', !(await rigHas('archive')), 'archive');

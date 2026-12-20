@@ -1296,7 +1296,6 @@
           if (signal.aborted) return;
           paintTimeline(revPos);
           revisionStatus.textContent = 'Could not load ' + v.sha;
-          line(revisionStatus.textContent, 'err');
           return;
         } finally {
           if (!signal.aborted) chassis.classList.remove('loading');
@@ -1311,7 +1310,7 @@
     board = next;
     rig.classList.toggle('archive', !live);
     revPos = i;
-    line('checkout ' + v.sha + ' · ' + v.subject, live ? 'ok' : 'muted');
+    syncTerminals();
   }
 
   async function initTimeline() {
@@ -1326,7 +1325,6 @@
       revs = index;
     } catch (err) {
       revisionStatus.textContent = 'Board history is unavailable.';
-      line(revisionStatus.textContent, 'err');
       return;
     } finally {
       timeline.removeAttribute('aria-busy');
@@ -2401,6 +2399,7 @@
 
   function syncTerminals() {
     const multiple = shells.length > 1;
+    const revision = rig.classList.contains('archive') ? 'Archive · ' + revs[revPos].sha : '';
     serviceTools.classList.toggle('multiple', multiple);
     shells.forEach(function (shell, i) {
       const { terminal, button, slot } = shell;
@@ -2408,6 +2407,7 @@
       const current = shell === activeShell && !terminal.hidden;
       terminal.setAttribute('aria-label', label);
       terminal.querySelector('.con-spec').textContent = (multiple ? label + ' · ' : '') + specLine.textContent;
+      terminal.querySelector('.con-rev').textContent = revision;
       terminal.style.setProperty('--stack', 12 + i);
       terminal.classList.toggle('active', current);
       button.setAttribute('aria-label', label);

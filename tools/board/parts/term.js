@@ -327,6 +327,7 @@
 
   function syncTerminals() {
     const multiple = shells.length > 1;
+    const revision = rig.classList.contains('archive') ? 'Archive · ' + revs[revPos].sha : '';
     serviceTools.classList.toggle('multiple', multiple);
     shells.forEach(function (shell, i) {
       const { terminal, button, slot } = shell;
@@ -334,6 +335,7 @@
       const current = shell === activeShell && !terminal.hidden;
       terminal.setAttribute('aria-label', label);
       terminal.querySelector('.con-spec').textContent = (multiple ? label + ' · ' : '') + specLine.textContent;
+      terminal.querySelector('.con-rev').textContent = revision;
       terminal.style.setProperty('--stack', 12 + i);
       terminal.classList.toggle('active', current);
       button.setAttribute('aria-label', label);
