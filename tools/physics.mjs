@@ -46,9 +46,9 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok));
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+  () => document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; })));
 await page.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: 'load' });
-await page.evaluate(() => document.body.classList.add('view-rig'));
+await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await page.waitForFunction(() => !document.getElementById('rig').classList.contains('assembly'),
   null, { timeout: 25000 }).catch(() => {});
 for (let n = 0; n < 20; n++) {

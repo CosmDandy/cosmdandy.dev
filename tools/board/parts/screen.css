@@ -75,6 +75,19 @@
     visibility 0s;
 }
 
+.rig.zoom.tags-off .rig-body { will-change: auto; overflow: hidden; }
+.rig.zoom.tags-off .stage { perspective: none; transform: none !important; }
+.rig.zoom .crt {
+  position: fixed;
+  inset: 64px 0 0;
+  margin: auto;
+  width: min(94vw, (100vh - 112px) * 1.66);
+  height: auto;
+  aspect-ratio: 1.66;
+  transform: none;
+  transition: opacity 0.2s ease;
+}
+
 /* The glass itself: the cover carries a bezel, the picture lives inside it. */
 .crt-glass {
   position: relative;

@@ -81,7 +81,7 @@ for (const [name, setup] of Object.entries(STATES)) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
-      document.querySelectorAll('input').forEach(el => el.remove());
+      document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; });
       const css = document.createElement('style');
       css.textContent = '*,*::before,*::after{animation:none!important;' +
         'transition:none!important;caret-color:transparent!important}' +
@@ -104,6 +104,7 @@ for (const [name, setup] of Object.entries(STATES)) {
     });
   });
   await page.goto(url, { waitUntil: 'load' });
+  await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
   await page.waitForTimeout(300);
   await setup(page);
   await page.waitForTimeout(700);

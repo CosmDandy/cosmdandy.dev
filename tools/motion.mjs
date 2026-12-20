@@ -97,14 +97,14 @@ const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-san
 const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1,
                                      reducedMotion: 'no-preference' });
 await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+  () => document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; })));
 // The first visit: the state of the machine lives in localStorage, and from the
 // second time on there is no assembly any more. For the assembly scene we clear
 // it before the page loads.
 if (scene.assembly) await page.addInitScript(() => { try { localStorage.clear(); } catch (e) {} });
 await page.addInitScript(() => { try { localStorage.setItem('rig-view', 'rig'); } catch (e) {} });
 await page.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: 'load' });
-await page.evaluate(() => document.body.classList.add('view-rig'));
+await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
 if (scene.seatOf) {
   // The node knows when it will be seated: the time lives in its own --seat. We
   // wait for that moment and sample the seating run often — that way the

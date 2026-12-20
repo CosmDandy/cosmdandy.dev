@@ -15,7 +15,7 @@ const ROOT = resolve(import.meta.dirname, '..');
 const require = createRequire('/workspaces/.pw/');
 const { chromium } = require('playwright');
 const { globSync } = await import('node:fs');
-const CHROME = globSync('/nix/store/*chromium-1[0-9][0-9]*/bin/chromium')
+const CHROME = process.env.CHROME_PATH || globSync('/nix/store/*chromium-1[0-9][0-9]*/bin/chromium')
   .filter(p => !p.includes('unwrapped') && !p.includes('sandbox'))[0];
 
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
@@ -37,11 +37,13 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 // an input field crashes the renderer of this chromium build
-await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+const hideInputs = () => document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('input:not(#tl-range)').forEach(el => { el.style.display = 'none'; });
+});
+await page.addInitScript(hideInputs);
 
 await page.goto(url, { waitUntil: 'load' });
-await page.evaluate(() => document.body.classList.add('view-rig'));
+await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await page.waitForTimeout(900);
 
 const results = [];
@@ -593,8 +595,8 @@ await page.waitForTimeout(200);
 // проверяем ширину: узкое окно держит карточку, расширение показывает схему и
 // с ней запускает сборку.
 const p2 = await browser.newPage({ viewport: { width: 700, height: 1000 } });
-await p2.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+p2.on('pageerror', e => errors.push(String(e)));
+await p2.addInitScript(hideInputs);
 await p2.goto(url, { waitUntil: 'load' });
 const seatAnims = pg => pg.evaluate(() => document.querySelector('.chassis')
   .getAnimations({ subtree: true })
@@ -603,7 +605,17 @@ await p2.waitForTimeout(11000);      // дольше всего расписан
 const waiting = await p2.evaluate(() => document.getElementById('rig').className);
 check('the machine waits disassembled while the card is up',
       waiting.includes('assembly') && (await seatAnims(p2)) === 0, waiting);
+const rigAssets = pg => pg.evaluate(() => performance.getEntriesByType('resource')
+  .map(e => new URL(e.name).pathname).filter(path => ['/server.js', '/server.css', '/assets/rig.txt'].includes(path)).sort());
+check('the card skips board resources', !(await rigAssets(p2)).length && !(await p2.locator('#board').count()),
+      JSON.stringify(await rigAssets(p2)));
+await p2.locator('.link-item[href*="github"]').first().hover();
+check('card link hints work before the board loads', await p2.locator('.link-hint.on .lh-host').textContent() === 'github.com',
+      await p2.locator('.link-hint').textContent());
 await p2.setViewportSize({ width: 1600, height: 1000 });
+await p2.locator('body.view-rig #board').waitFor({ state: 'attached' });
+check('widening loads each board asset once', (await rigAssets(p2)).join() === '/assets/rig.txt,/server.css,/server.js',
+      JSON.stringify(await rigAssets(p2)));
 await p2.waitForTimeout(1000);
 check('widening the window is what starts the assembly', (await seatAnims(p2)) > 0,
       String(await seatAnims(p2)));
@@ -624,6 +636,153 @@ check('after the pause the assembly plays out to the end',
       !(await p2.evaluate(() => document.getElementById('rig').className)).includes('assembly')
       && (await seatAnims(p2)) === 0, await p2.evaluate(() => document.getElementById('rig').className));
 await p2.close();
+
+const inspect = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+inspect.on('pageerror', e => errors.push(String(e)));
+await inspect.addInitScript(hideInputs);
+await inspect.addInitScript(() => localStorage.setItem('rig-state', JSON.stringify({ powered: true, visited: true, lid: true })));
+await inspect.goto(url);
+await inspect.locator('#rig.ready.on .chassis.idle').waitFor({ state: 'attached', timeout: 10000 });
+const spinning = () => inspect.evaluate(() => document.getAnimations().some(a =>
+  a.animationName === 'spin' && a.playState === 'running'));
+check('idle stops rotor motion', !(await spinning()), 'spin');
+await inspect.mouse.move(350, 181);
+check('pointer movement wakes the rotors', await spinning(), 'spin');
+const early = await inspect.evaluate(async () => {
+  const board = document.getElementById('board');
+  const marker = document.createElementNS(board.namespaceURI, 'circle');
+  marker.setAttribute('cx', 320);
+  marker.setAttribute('cy', 315);
+  marker.setAttribute('r', 0.1);
+  board.append(marker);
+  document.getElementById('zoom-btn').click();
+  const before = marker.getBoundingClientRect();
+  const width = board.clientWidth;
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true,
+    clientX: Math.round(before.x), clientY: Math.round(before.y) });
+  marker.dispatchEvent(click);
+  await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
+  const after = marker.getBoundingClientRect();
+  marker.remove();
+  return { handled: click.defaultPrevented, drift: Math.hypot(after.x - before.x, after.y - before.y),
+           width, scale: board.getBoundingClientRect().width / width };
+});
+check('the first shift-click during entry keeps the tilted target',
+      early.handled && early.drift < 3 && Math.abs(early.scale - 1.6) < 0.002, JSON.stringify(early));
+const zoomBurst = count => inspect.evaluate(async ([count, width]) => {
+  const stage = document.querySelector('.stage');
+  const board = document.getElementById('board');
+  const step = () => board.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, shiftKey: true, clientX: 660, clientY: 410
+  }));
+  step();
+  const [first] = stage.getAnimations();
+  await new Promise(requestAnimationFrame);
+  for (let i = 1; i < count; i++) step();
+  const held = first?.playState === 'paused' && stage.getAnimations().length === 1;
+  for (let i = 0; i < 8 && first?.playState === 'paused'; i++) await new Promise(requestAnimationFrame);
+  const moves = stage.getAnimations();
+  const replaced = held && first.playState === 'idle' && moves.length === 1 && moves[0] !== first;
+  const timing = moves[0]?.effect.getComputedTiming();
+  const handoff = timing?.delay > 0 && timing.fill === 'backwards' &&
+                  Math.abs(timing.endTime - first.effect.getComputedTiming().endTime) < 0.001;
+  if (replaced) await moves[0].finished;
+  return { replaced, handoff, running: stage.getAnimations().length,
+           scale: board.getBoundingClientRect().width / width };
+}, [count, early.width]);
+const returned = await zoomBurst(2);
+check('a second shift-click interrupts magnification and settles at overview',
+      returned.replaced && returned.handoff && !returned.running && Math.abs(returned.scale - 1) < 0.002,
+      JSON.stringify(returned));
+const riserEdge = await inspect.evaluateHandle(() => {
+  const part = document.querySelector('#board [data-riser="1"]');
+  const rect = part.querySelector('.pick-body').getBoundingClientRect();
+  const x = Math.round(rect.left + rect.width / 3);
+  let y = Math.floor(rect.bottom);
+  while (y > rect.top && !part.contains(document.elementFromPoint(x, y))) y--;
+  const events = [];
+  for (const type of ['mouseenter', 'mouseleave']) part.addEventListener(type, () => events.push(type));
+  return { x, y, events };
+});
+const edge = await riserEdge.jsonValue();
+await inspect.mouse.move(edge.x, edge.y - 12);
+await inspect.mouse.move(edge.x, edge.y);
+await inspect.waitForTimeout(650);
+const held = await riserEdge.jsonValue();
+await inspect.mouse.move(edge.x, edge.y + 8);
+const left = await riserEdge.jsonValue();
+check('the upper riser stays hovered at its lower edge after zooming out',
+      held.events.join() === 'mouseenter' && left.events.join() === 'mouseenter,mouseleave', JSON.stringify(left));
+await riserEdge.dispose();
+const burst = await zoomBurst(3);
+check('a burst of three shift-clicks leaves a single transition back to overview',
+      burst.replaced && burst.handoff && !burst.running && Math.abs(burst.scale - 1) < 0.002,
+      JSON.stringify(burst));
+await inspect.evaluate(() => {
+  const stage = document.querySelector('.stage');
+  for (let i = 0; i < 2; i++) stage.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, cancelable: true, shiftKey: true, clientX: 660, clientY: 410
+  }));
+  stage.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+});
+await inspect.locator('#rig:not(.zoom):not(.zooming)').waitFor();
+check('Escape discards the queued zoom step', await inspect.evaluate(() =>
+  !document.querySelector('.stage').style.width && !document.querySelector('#rig.zoom-max')), 'stale zoom');
+await inspect.locator('#zoom-btn').click();
+await inspect.locator('#rig.zoom:not(.zooming) .stage').waitFor();
+const focus = await inspect.evaluate(async () => {
+  const board = document.getElementById('board');
+  const width = board.getBoundingClientRect().width;
+  const dimm = board.querySelector('.dimm .pick-body');
+  const x = 660, y = 410;
+  const anchor = new DOMPoint(x, y).matrixTransform(board.getScreenCTM().inverse());
+  dimm.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, clientX: x, clientY: y }));
+  await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
+  const point = anchor.matrixTransform(board.getScreenCTM());
+  return { drift: Math.hypot(point.x - x, point.y - y), pulled: !!board.querySelector('.pulled'),
+           width, zoom: board.getBoundingClientRect().width / width };
+});
+check('shift-click zooms without pulling the DIMM or moving the target',
+      Math.abs(focus.zoom - 1.6) < 0.002 && !focus.pulled && focus.drift < 1, JSON.stringify(focus));
+await inspect.keyboard.down('Shift');
+await inspect.mouse.click(660, 410);
+await inspect.keyboard.up('Shift');
+const maxZoom = await inspect.evaluate(async width => {
+  const board = document.getElementById('board');
+  await Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished));
+  return { visible: board.getBoundingClientRect().width / width, native: board.clientWidth / width,
+           hint: getComputedStyle(document.getElementById('rig-body')).willChange };
+}, focus.width);
+check('maximum zoom draws the SVG at full resolution without a persistent transform layer',
+      Math.abs(maxZoom.visible - 2.4) < 0.002 && Math.abs(maxZoom.native - 2.4) < 0.002 &&
+      !maxZoom.hint.includes('transform'), JSON.stringify(maxZoom));
+const masks = await inspect.evaluate(() => Array.from(document.querySelectorAll('#board mask[id^="rear-"], #board mask[id^="riser-"]'), mask => {
+  const field = mask.querySelector('rect');
+  return ['x', 'y', 'width', 'height'].every(key => mask[key].baseVal.value === field[key].baseVal.value);
+}));
+check('rear panel and riser masks are bounded by their metal sheets',
+      masks.length === 4 && masks.every(Boolean), JSON.stringify(masks));
+const overshoot = await inspect.evaluate(() => {
+  const field = document.getElementById('rig-body');
+  const board = field.querySelector('.stage');
+  return [field.scrollWidth - board.offsetLeft - board.offsetWidth,
+          field.scrollHeight - board.offsetTop - board.offsetHeight];
+});
+check('native scrolling stops at the board edge', overshoot.every(v => Math.abs(v) <= 1), overshoot.join(','));
+await inspect.keyboard.press('F2');
+await inspect.locator('#crt.on[data-mode="setup"]').waitFor();
+const panel = await inspect.locator('#crt').boundingBox();
+check('setup fits the viewport at magnification', panel.x >= 0 && panel.y >= 0 &&
+      panel.x + panel.width <= 1440 && panel.y + panel.height <= 950, JSON.stringify(panel));
+await inspect.setViewportSize({ width: 820, height: 950 });
+await inspect.locator('body.view-card .card').waitFor();
+check('narrowing releases zoom and scrolling', await inspect.evaluate(() =>
+  !document.body.classList.contains('zoom') && !document.querySelector('#rig.service, #rig.zoom, main[inert]') &&
+  document.getElementById('zoom-btn').getAttribute('aria-pressed') === 'false'), 'zoom');
+await inspect.setViewportSize({ width: 821, height: 950 });
+await inspect.locator('body.view-rig #board').waitFor();
+check('resizing reuses the loaded board', (await rigAssets(inspect)).length === 3, JSON.stringify(await rigAssets(inspect)));
+await inspect.close();
 
 // 29. Звук. Обещание одно и жёсткое: пока гость сам не нажал кнопку, страница
 // не заводит аудиоконтекст вообще. Проверяем счётчиком на конструкторе, а не
@@ -655,11 +814,10 @@ const acProbe = () => {
 };
 const p3 = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 p3.on('pageerror', e => errors.push(String(e)));
-await p3.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+await p3.addInitScript(hideInputs);
 await p3.addInitScript(acProbe);
 await p3.goto(url, { waitUntil: 'load' });
-await p3.evaluate(() => document.body.classList.add('view-rig'));
+await p3.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p3.waitForTimeout(1200);
 const acCount = () => p3.evaluate(() => window.__acs.length);
 const pressed = () => p3.evaluate(() => document.getElementById('sfx-btn').getAttribute('aria-pressed'));
@@ -688,11 +846,10 @@ const loud = await chromium.launch({ executablePath: CHROME,
   args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const p4 = await loud.newPage({ viewport: { width: 1600, height: 1000 } });
 p4.on('pageerror', e => errors.push(String(e)));
-await p4.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+await p4.addInitScript(hideInputs);
 await p4.addInitScript(acProbe);
 await p4.goto(url, { waitUntil: 'load' });
-await p4.evaluate(() => document.body.classList.add('view-rig'));
+await p4.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p4.waitForTimeout(1200);
 await clickIn(p4, '#sfx-btn');
 await p4.waitForTimeout(400);
@@ -764,10 +921,9 @@ await loud.close();
 // поднялся, отыграл и ушёл.
 const p5 = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 p5.on('pageerror', e => errors.push(String(e)));
-await p5.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input').forEach(el => el.remove())));
+await p5.addInitScript(hideInputs);
 await p5.goto(url, { waitUntil: 'load' });
-await p5.evaluate(() => document.body.classList.add('view-rig'));
+await p5.locator('body.view-rig #board').waitFor({ state: 'attached' });
 
 const biosSettle = async () => {
   await p5.waitForFunction(() => !document.getElementById('rig').classList.contains('assembly'),
@@ -895,7 +1051,7 @@ await p5.evaluate(() => {
   location.reload();
 });
 await p5.waitForTimeout(1200);
-await p5.evaluate(() => document.body.classList.add('view-rig'));
+await p5.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p5.waitForFunction(() => !document.getElementById('rig').classList.contains('assembly'),
                          null, { timeout: 30000 }).catch(() => {});
 await p5.waitForTimeout(600);
@@ -952,7 +1108,7 @@ check('код отказа на экране и на плате — один и 
 // следующую, и «повторите ввод» гасло в том же кадре, в котором появлялось.
 await p5.evaluate(() => { localStorage.removeItem('rig-nv'); location.reload(); });
 await p5.waitForTimeout(1200);
-await p5.evaluate(() => document.body.classList.add('view-rig'));
+await p5.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await biosSettle();
 await tap('F2');
 for (let i = 0; i < 3; i++) await tap('ArrowRight');   // Security
@@ -1001,10 +1157,9 @@ await p5.close();
 const p6 = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 p6.on('pageerror', e => errors.push(String(e)));
 // #tl-range оставляем: без ползунка эту проверку нечем двигать.
-await p6.addInitScript(() => document.addEventListener('DOMContentLoaded',
-  () => document.querySelectorAll('input:not(#tl-range)').forEach(el => el.remove())));
+await p6.addInitScript(hideInputs);
 await p6.goto(url, { waitUntil: 'load' });
-await p6.evaluate(() => document.body.classList.add('view-rig'));
+await p6.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p6.waitForFunction(() => !document.getElementById('rig').classList.contains('assembly'),
                          null, { timeout: 30000 }).catch(() => {});
 await p6.waitForFunction(() => !document.getElementById('crt').classList.contains('on'),
@@ -1089,6 +1244,25 @@ const lidThere = await lidFlip(!lidWas);
 const lidBack = await lidFlip(lidWas);
 check('после ползунка обе кнопки крышки живы', lidThere && lidBack,
       `туда=${lidThere} обратно=${lidBack}`);
+await slide(0);
+await tap6('#zoom-btn');
+await p6.locator('#rig.zoom:not(.zooming) #board').waitFor();
+const archiveWidth = await p6.locator('#board').evaluate(board => board.getBoundingClientRect().width);
+await p6.keyboard.down('Shift');
+await p6.mouse.click(750, 470, { clickCount: 2 });
+await p6.keyboard.up('Shift');
+await p6.locator('#rig.zoom-max').waitFor({ state: 'attached' });
+await p6.evaluate(() => Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished)));
+await p6.keyboard.press('ArrowRight');
+await p6.waitForFunction(() => document.getElementById('tl-range').value === '1');
+const archiveFit = await p6.evaluate(width => {
+  const board = document.getElementById('board');
+  const rect = board.getBoundingClientRect();
+  return { scale: rect.width / width,
+           gap: document.querySelector('.stage').getBoundingClientRect().height - rect.height };
+}, archiveWidth);
+check('changing revision at maximum zoom updates the scroll bounds',
+      Math.abs(archiveFit.scale - 2.4) < 0.002 && Math.abs(archiveFit.gap) < 1, JSON.stringify(archiveFit));
 await p6.close();
 
 const failed = results.filter(r => !r[1]);

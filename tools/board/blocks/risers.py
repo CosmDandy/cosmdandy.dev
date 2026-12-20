@@ -196,11 +196,12 @@ def render(cv):
         # стали. Полупрозрачной заливки тут мало по простой причине: под ней
         # остаётся непрозрачный кронштейн, и сквозь такую «дырку» видно его же,
         # только темнее. Плата видна только там, где стали физически нет.
+        bounds = f'x="{x0 - 24}" y="{y - 24}" width="{x1 - x0 + 48}" height="{hh + 48}"'
         cv.add(f'''<g class="pick riser" data-riser="{k+1}" style="--seat:{riser_seat(k)}">
       <g class="pick-body">
         <g class="riser-lift">
-          <defs><mask id="riser-perf-{k}" maskUnits="userSpaceOnUse">
-            <rect x="{x0 - 24}" y="{y - 24}" width="{x1 - x0 + 48}" height="{hh + 48}" fill="#fff"/>
+          <defs><mask id="riser-perf-{k}" maskUnits="userSpaceOnUse" {bounds}>
+            <rect {bounds} fill="#fff"/>
             {hexgrid(x1 - T + 8, hex_y, T - 16, hex_h, s=6, gap=5, fill='#000', stroke='none')}
           </mask></defs>
           <path d="{d}" fill="{STEEL}" stroke="rgba(147,161,161,0.30)" stroke-width="1.4"

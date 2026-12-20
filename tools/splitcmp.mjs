@@ -88,9 +88,9 @@ async function measure(page, label, split) {
 async function run(mode, split) {
   const page = await browser.newPage({ viewport: { width: 1700, height: 1050 }, deviceScaleFactor: 2 });
   await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-    () => document.querySelectorAll('input').forEach(el => el.remove())));
+    () => document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; })));
   await page.goto(url, { waitUntil: 'load' });
-  await page.evaluate(() => document.body.classList.add('view-rig'));
+  await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
   await page.waitForTimeout(11000);
   await page.waitForFunction(() => !document.querySelector('.crt')?.classList.contains('on'),
     null, { timeout: 20000 }).catch(() => {});

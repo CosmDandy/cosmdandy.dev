@@ -156,7 +156,7 @@ async function shoot(name, action) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
   // без этого один input в разметке валит рендерер именно этой сборки chromium
   await page.addInitScript(() => document.addEventListener('DOMContentLoaded',
-    () => document.querySelectorAll('input').forEach(el => el.remove())));
+    () => document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; })));
   await ready(page);
   if (action) { await action(page); await waitSettled(page); }
   await freeze(page);

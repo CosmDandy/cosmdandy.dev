@@ -160,47 +160,6 @@
     });
   }
 
-  // ── The address under the cursor ───────────────────────────────────────
-  // Where a unit leads is visible before the click: the hint follows the
-  // cursor and takes the address apart — the scheme dimmer, the host in the
-  // schematic's colour, the path in the ordinary tone.
-  const linkHint = document.getElementById('link-hint');
-
-  // Хвост адреса обрезаем. Ссылки с хэшем бывают в полсотни знаков, и
-  // подсказка из тихой строчки у курсора превращалась в баннер во всю ширину
-  // окна — при том, что читают в ней только имя хоста и начало пути.
-  const HINT_TAIL = 28;
-
-  function trimTail(tail) {
-    return tail.length > HINT_TAIL ? tail.slice(0, HINT_TAIL - 1) + '…' : tail;
-  }
-
-  // Место у курсора одно, а сказать в нём можно разное: под ссылкой — адрес,
-  // в лупе — чем приближают. Поэтому размещение отделено от содержания.
-  function placeHint(html, x, y) {
-    if (!linkHint) return;
-    linkHint.innerHTML = html;
-    linkHint.classList.add('on');
-    // Keep the hint inside the window: near the right edge it would run off
-    // the screen.
-    const w = linkHint.offsetWidth, h = linkHint.offsetHeight;
-    const left = Math.min(x + 18, window.innerWidth - w - 12);
-    const top = Math.min(Math.max(y - h - 14, 10), window.innerHeight - h - 10);
-    linkHint.style.transform = 'translate3d(' + left + 'px,' + top + 'px,0)';
-  }
-
-  function showLinkHint(href, x, y) {
-    const m = /^(https?:\/\/|mailto:)([^/]*)(.*)$/.exec(href) || [];
-    placeHint(m.length
-      ? '<span class="lh-scheme">' + m[1] + '</span>'
-        + '<span class="lh-host">' + m[2] + '</span>' + trimTail(m[3])
-      : trimTail(href), x, y);
-  }
-
-  function hideLinkHint() {
-    if (linkHint) linkHint.classList.remove('on');
-  }
-
   // ── Подсказка над границей занятости ─────────────────────────────────
   // Границы показывают, где занято, но не говорят, чем именно и кем. Адрес
   // подписан на самом квадрате, однако в мелкие он не влезает, а хозяин не
@@ -415,16 +374,6 @@
   }
 
   if (linkHint) {
-    // Карточка — такой же набор ссылок, и адрес там нужен ровно затем же.
-    // Раньше подсказка жила только на схеме, и на узком экране, где схемы нет,
-    // её не было вовсе.
-    document.addEventListener('mousemove', function (e) {
-      if (e.target.closest('.rig')) return;
-      const a = e.target.closest('a[href]');
-      const href = a && a.getAttribute('href');
-      if (href && !href.startsWith('#')) showLinkHint(href, e.clientX, e.clientY);
-      else hideLinkHint();
-    });
     rig.addEventListener('mousemove', function (e) {
       // Над границами занятости говорит их собственный обработчик — он стоит
       // ниже по дереву и уже показал адрес квадрата. Событие всплывает сюда,
@@ -437,7 +386,8 @@
       // к этому времени уже знает — там он читал адреса ссылок.
       if (rig.classList.contains('zoom')) {
         // Наведение на узел — работа с узлом, приближение тут ни при чём.
-        if (e.target.closest('.pick, .unit, a')) hideLinkHint();
+        if (screenOpen() || drag?.moved || e.target.closest('a, [role="button"]') ||
+            (!e.shiftKey && e.target.closest('.pick, .unit'))) hideLinkHint();
         else placeHint(zoomHint(), e.clientX, e.clientY);
         return;
       }
@@ -770,13 +720,33 @@
   // jumping.
   const chassisBox = document.querySelector('.chassis');
   let onScreen = true;
+  let idleTimer;
+
+  function boardActivity() {
+    if (reduced || rig.classList.contains('dormant')) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    else chassis.classList.remove('idle');
+    idleTimer = setTimeout(function () {
+      idleTimer = null;
+      chassis.classList.add('idle');
+    }, 5000);
+  }
+
+  ['pointermove', 'pointerdown', 'click', 'wheel', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, boardActivity, { capture: true, passive: true });
+  });
 
   function dormancy() {
     // While a full-screen layer stands over the machine there is no point in
     // computing the schematic either: it is not visible, and repainting a
     // semi-transparent layer over an animating SVG is the most expensive
     // thing that can be done here.
-    rig.classList.toggle('dormant', document.hidden || !onScreen || screenOpen());
+    const dormant = document.hidden || !onScreen || screenOpen();
+    rig.classList.toggle('dormant', dormant);
+    if (dormant) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    } else boardActivity();
   }
 
   if (chassisBox && 'IntersectionObserver' in window) {
@@ -788,6 +758,7 @@
     }, { threshold: 0 }).observe(chassisBox);
   }
   document.addEventListener('visibilitychange', dormancy);
+  boardActivity();
 
   // ── Uptime ─────────────────────────────────────────────────────────────
   let t0 = Date.now();
@@ -824,7 +795,10 @@
     });
   }
 
+  let stowTimer;
   function toggleService() {
+    clearTimeout(stowTimer);
+    rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
     line(on ? 'service mode engaged · терминал и диагностика' : 'service mode released',
@@ -853,7 +827,7 @@
       // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
       // разом, читаются рывком.
       rig.classList.add('stowing');
-      wait(1600, function () { rig.classList.remove('stowing'); });
+      stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
       chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
         p.classList.remove('pulled', 'opened', 'unlatched');
       });
@@ -880,17 +854,6 @@
     if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
     if (rig.classList.contains('zoom')) setZoom(false); else toggleService();
   }, true);
-
-  // Второй — узкое окно. При 820 точках схема прячется целиком и уносит с
-  // собой и выключатель, и консоль, а класс service остаётся: выйти нечем.
-  // Это не только про телефон — зум браузера ужимает css-окно ровно так же,
-  // и на 175 % машина исчезала, а сервисный режим оставался включённым
-  // навсегда. Поэтому, пока схемы нет, нет и режима.
-  const narrow = window.matchMedia('(max-width: 820px)');
-  function keepServiceReachable() {
-    if (narrow.matches && rig.classList.contains('service')) toggleService();
-  }
-  narrow.addEventListener('change', keepServiceReachable);
 
   // The registry of units. Every block says for itself what it is called in
   // the log and, if it does not come apart in one motion, exactly how. This
@@ -987,10 +950,12 @@
   }
 
   function pickView() {
+    if (!wide.matches) setZoom(false, true);
     setView(wide.matches ? 'rig' : 'card');
+    if (screenOpen()) shadow(wide.matches);
   }
 
-  pickView();
+  setView(wide.matches ? 'rig' : 'card');
   // Окно можно растянуть и сузить, и вид обязан пойти за ним: иначе на
   // повёрнутом планшете остаётся то, что для этой ширины не годится.
   wide.addEventListener('change', pickView);
@@ -1006,10 +971,20 @@
   // держать две копии одного поведения.
   const zoomBtn = document.getElementById('zoom-btn');
   const ZOOM_STEPS = [1, 1.6, 2.4];
+  const stage = rigBody.querySelector('.stage');
   let zoomStep = 0;
+  let zoomAnim;
+  let queuedZoom;
+  let flight = [];
 
-  function applyZoom() {
-    rig.style.setProperty('--zoom', ZOOM_STEPS[zoomStep]);
+  function cancelZoom() {
+    zoomAnim?.cancel();
+    zoomAnim = queuedZoom = null;
+  }
+
+  function applyZoom(step) {
+    zoomStep = step;
+    stage.style.width = step ? `calc(var(--rig-w) * ${ZOOM_STEPS[step]})` : '';
     rig.classList.toggle('zoom-max', zoomStep === ZOOM_STEPS.length - 1);
   }
 
@@ -1031,79 +1006,56 @@
   const FLY = 550;
   const FLY_SEL = '.stage, .rig-id h2, .rig-id .bio';
 
-  function flyParts(mutate) {
-    if (reduced) { mutate(); return; }
-    const parts = [];
-    rig.querySelectorAll(FLY_SEL).forEach(function (el) {
-      parts.push({ el: el, a: el.getBoundingClientRect() });
-    });
-    // Переходы глушим у всех, кто летит, и у поля под ними — до смены
-    // раскладки, а не после. У сцены в лупе свой переход по width, и она
-    // трогается с места сразу; замер, взятый в эту секунду, показывает ширину,
-    // с которой переход только начался, разница выходит нулевой, и сцена
-    // никуда не летит — просто прыгает. Имя летело, потому что своего перехода
-    // по размеру у него нет, и на нём поломка не видна.
-    parts.forEach(function (p) { p.el.style.transition = 'none'; });
-    rigBody.style.transition = 'none';
-    mutate();
-    // Замер конечных мест обязан идти по готовой раскладке — чтение rect её
-    // и заставляет пересчитаться, пока переходы выключены.
-    parts.forEach(function (p) { p.b = p.el.getBoundingClientRect(); });
-    rigBody.style.transition = '';
-    parts.forEach(function (p) {
-      if (!p.a.width || !p.b.width) return;
-      p.el.style.transformOrigin = '0 0';
-      p.el.style.transform =
-        'translate(' + (p.a.left - p.b.left) + 'px,' + (p.a.top - p.b.top) + 'px)'
-        + ' scale(' + (p.a.width / p.b.width) + ')';
-      p.el.getBoundingClientRect();  // забрать начальное положение до перехода
-      p.el.style.transition = 'transform ' + (FLY / 1000) + 's cubic-bezier(0.22, 1, 0.36, 1)';
-      p.el.style.transform = '';
-    });
+  function moveFrom(el, before, after, duration, delay = 0) {
+    const dx = before.left - after.left, dy = before.top - after.top;
+    const scale = before.width / after.width;
+    return el.animate({
+      transformOrigin: ['0 0', '0 0'],
+      transform: ['translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', 'none']
+    }, { duration: duration - delay, delay, fill: 'backwards', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 
-  function landParts() {
-    rig.querySelectorAll(FLY_SEL).forEach(function (el) {
-      el.style.transition = '';
-      el.style.transform = '';
-      el.style.transformOrigin = '';
-    });
+  function endFlight() {
+    for (const animation of flight) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
+    flight = [];
+    rig.classList.remove('zooming', 'zoom-shift');
   }
 
-  // Пока идёт перелёт, второе нажатие кнопки только собьёт замеры.
-  let flying = false;
+  function changeMode(on) {
+    rig.classList.toggle('zoom', on);
+    document.body.classList.toggle('zoom', on);
+    applyZoom(0);
+    if (!on) armZoom(false);
+    if (rig.classList.contains('service') !== on) toggleService();
+    rigBody.scrollTo(0, 0);
+  }
 
-  function setZoom(on) {
-    if (flying || on === rig.classList.contains('zoom')) return;
-    flying = true;
+  function setZoom(on, immediate = false) {
+    if (!immediate && on === rig.classList.contains('zoom')) return;
+    const parts = immediate || reduced ? [] : Array.from(rig.querySelectorAll(FLY_SEL),
+      el => ({ el, before: el.getBoundingClientRect() }));
+    endFlight();
+    cancelZoom();
+    endDrag();
+    hideLinkHint();
     zoomBtn.setAttribute('aria-pressed', String(on));
+    if (immediate) { changeMode(on); return; }
     line(on ? 'inspect: on · shift + клик — приблизить · esc — выход'
             : 'inspect: off', 'muted');
-    // Сначала уходят приборы, и только потом трогается машина. Одновременно
-    // это читается рябью: колонка ещё едет, схема уже летит поверх неё.
-    rig.classList.add('zoom-shift');
-    wait(190, function () {
-      rig.classList.add('zooming');
-      flyParts(function () {
-        rig.classList.toggle('zoom', on);
-        document.body.classList.toggle('zoom', on);
-        if (on) {
-          zoomStep = 0;
-          applyZoom();
-        } else {
-          rig.style.removeProperty('--zoom');
-          rig.classList.remove('zoom-max', 'shifted');
-        }
-        // Сервисный режим включаем его же переключателем, а не классом: у него
-        // на себе висит и раскладка, и запись в журнал, и разбор узлов.
-        if (rig.classList.contains('service') !== on) toggleService();
-      });
-      wait(FLY + 20, function () {
-        landParts();
-        rig.classList.remove('zooming', 'zoom-shift');
-        flying = false;
-      });
-    });
+    if (reduced) { changeMode(on); return; }
+    rig.classList.add('zoom-shift', 'zooming');
+    rigBody.style.transition = 'none';
+    changeMode(on);
+    for (const p of parts) p.after = p.el.getBoundingClientRect();
+    rigBody.style.transition = '';
+    for (const p of parts) {
+      if (p.before.width && p.after.width) flight.push(moveFrom(p.el, p.before, p.after, FLY));
+    }
+    if (flight.length) flight[0].onfinish = endFlight;
+    else endFlight();
   }
 
   zoomBtn.addEventListener('click', function () {
@@ -1144,107 +1096,114 @@
   // первой. Точка под курсором при этом остаётся на месте: без этого
   // приближение уводит взгляд с того, на что смотрели.
   // ── Приближение ────────────────────────────────────────────────────────
-  // Ведём его сами, кадр за кадром, а не переходом по ширине. Переход менял
-  // размер, а прокрутку доводили после него — всё это время схема ехала вокруг
-  // прежней точки, и в конце прыгала на новую. Отсюда и «дёргается», и «зумит
-  // в левый верхний угол»: до конца перехода точка под курсором никого не
-  // держала. Чтобы она стояла на месте, ширину и прокрутку надо менять в одном
-  // кадре — а значит вести обе руками.
   const ZOOM_MS = 340;
-  let zoomAnim = null;
+  const ZOOM_HANDOFF_MS = 34;
 
-  // Границы возят по самой схеме, а не по прокручиваемой области. Область
-  // шире машины: перспектива и подписи рисуются за габарит сцены, и браузер
-  // считает это содержимым — замерено, при машине в 2337 точек область выходила
-  // 3892, то есть полторы тысячи точек пустоты справа. По ней-то и уезжало
-  // «вправо бесконечно».
-  function scrollMax() {
-    const st = rigBody.querySelector('.stage');
-    if (!st) return [0, 0];
-    return [Math.max(0, st.offsetLeft + st.offsetWidth - rigBody.clientWidth),
-            Math.max(0, st.offsetTop + st.offsetHeight - rigBody.clientHeight)];
+  let centre;
+  function rememberCentre() {
+    centre = [(rigBody.scrollLeft + rigBody.clientWidth / 2 - stage.offsetLeft) / stage.offsetWidth,
+              (rigBody.scrollTop + rigBody.clientHeight / 2 - stage.offsetTop) / stage.offsetHeight];
   }
 
-  function panTo(x, y) {
-    const [mx, my] = scrollMax();
-    rigBody.scrollLeft = Math.max(0, Math.min(mx, x));
-    rigBody.scrollTop = Math.max(0, Math.min(my, y));
-  }
-
-  // Границы держим на любом движении поля, а не только на перетаскивании.
-  // Рука ходит через panTo и упирается в край схемы, а колесо, тачпад и стрелки
-  // идут мимо него — прямо в собственную прокрутку поля. Она шире: снятая
-  // крышка лежит сбоку и для браузера остаётся содержимым. Замерено на окне
-  // 1440×950 и третьей ступени: схема кончается на 1809, прокрутка пускала до
-  // 3969 — две тысячи точек, на которых нет ничего, кроме фона. Оттуда и
-  // «сдвинул влево, справа пусто».
   rigBody.addEventListener('scroll', function () {
-    if (!rig.classList.contains('zoom')) return;
-    const [mx, my] = scrollMax();
-    if (rigBody.scrollLeft > mx) rigBody.scrollLeft = mx;
-    if (rigBody.scrollTop > my) rigBody.scrollTop = my;
+    if (zoomStep && wide.matches) rememberCentre();
   }, { passive: true });
 
-  function zoomTo(step, cx, cy) {
-    const from = ZOOM_STEPS[zoomStep], to = ZOOM_STEPS[step];
-    zoomStep = step;
-    rig.classList.toggle('zoom-max', step === ZOOM_STEPS.length - 1);
-    const r = rigBody.getBoundingClientRect();
-    // Точка под курсором в координатах самой схемы: она и обязана остаться
-    // неподвижной, как бы ни менялся масштаб.
-    const ax = cx - r.left, ay = cy - r.top;
-    const px = (rigBody.scrollLeft + ax) / from, py = (rigBody.scrollTop + ay) / from;
-    if (zoomAnim) cancelAnimationFrame(zoomAnim);
-    const t0 = performance.now();
-    (function tick(now) {
-      const p = reduced ? 1 : Math.min(1, (now - t0) / ZOOM_MS);
-      // Кубическое торможение: масштаб набирается сразу и мягко доводится.
-      // Линейный ход читался рывком ровно в конце, когда движение обрывалось.
-      const k = from + (to - from) * (1 - Math.pow(1 - p, 3));
-      rig.style.setProperty('--zoom', k);
-      panTo(px * k - ax, py * k - ay);
-      zoomAnim = p < 1 ? requestAnimationFrame(tick) : null;
-    })(t0);
+  window.addEventListener('resize', function () {
+    cancelZoom();
+    if (!zoomStep || !wide.matches) return;
+    rigBody.scrollTo(stage.offsetLeft + centre[0] * stage.offsetWidth - rigBody.clientWidth / 2,
+                     stage.offsetTop + centre[1] * stage.offsetHeight - rigBody.clientHeight / 2);
+    rememberCentre();
+  });
+
+  async function advanceZoom(event) {
+    const step = ((queuedZoom?.step ?? zoomStep) + 1) % ZOOM_STEPS.length;
+    const motion = zoomAnim;
+    if (queuedZoom) {
+      queuedZoom = { step, event };
+      return;
+    }
+    if (motion?.playState !== 'running') return zoomTo(step, event);
+    queuedZoom = { step, event };
+    motion.pause();
+    try { await motion.ready; } catch { return; }
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    if (zoomAnim === motion) zoomTo(queuedZoom.step, queuedZoom.event, ZOOM_HANDOFF_MS);
+  }
+
+  function zoomTo(step, event, delay) {
+    const { clientX: cx, clientY: cy } = event;
+    const before = stage.getBoundingClientRect();
+    const tilted = flight.length && board.contains(event.target);
+    const x = tilted ? event.offsetX / board.clientWidth : (cx - before.left) / before.width;
+    const y = tilted ? event.offsetY / board.clientHeight : (cy - before.top) / before.height;
+    cancelZoom();
+    if (flight.length) {
+      for (const a of chassis.getAnimations()) if (a.transitionProperty === 'transform') a.finish();
+      endFlight();
+      before.x = cx - before.width * x;
+      before.y = cy - before.height * y;
+    }
+    applyZoom(step);
+    const rect = stage.getBoundingClientRect();
+    rigBody.scrollTo(rigBody.scrollLeft + rect.left + rect.width * x - cx,
+                     rigBody.scrollTop + rect.top + rect.height * y - cy);
+    if (zoomStep) rememberCentre();
+    if (!reduced) zoomAnim = moveFrom(stage, before, stage.getBoundingClientRect(), ZOOM_MS, delay);
+    if (linkHint?.classList.contains('on')) placeHint(zoomHint(), cx, cy);
   }
 
   rigBody.addEventListener('click', function (e) {
-    if (!rig.classList.contains('zoom') || !e.shiftKey) return;
-    // Щелчок по самой машине — это работа с узлом, а не приближение.
-    if (e.target.closest('.pick, .unit, a')) return;
-    zoomTo((zoomStep + 1) % ZOOM_STEPS.length, e.clientX, e.clientY);
-  });
+    if (dragClick && e.detail) {
+      dragClick = false;
+    } else {
+      if (!rig.classList.contains('zoom') || !e.shiftKey || screenOpen() ||
+          e.target.closest('a, button, [role="button"], input, textarea')) return;
+      advanceZoom(e);
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   // Возят машину курсором, как фотографию. Порог в три пикселя отделяет
   // перетаскивание от щелчка: без него всякая попытка приблизить уезжала бы
   // вбок на дрожание руки.
   let drag = null;
+  let dragClick = false;
   rigBody.addEventListener('pointerdown', function (e) {
-    if (!rig.classList.contains('zoom') || e.button) return;
-    drag = { x: e.clientX, y: e.clientY,
+    dragClick = false;
+    if (!rig.classList.contains('zoom') || e.button || !e.isPrimary || screenOpen()) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY,
              left: rigBody.scrollLeft, top: rigBody.scrollTop, moved: false };
   });
   rigBody.addEventListener('pointermove', function (e) {
-    if (!drag) return;
+    if (!drag || drag.id !== e.pointerId) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
-    drag.moved = true;
-    rig.classList.add('dragging');
-    // Возят машину в границах поля: без ограничения прокрутка уходила вправо
-    // сколько ни тяни, и схема пропадала за кромкой.
-    panTo(drag.left - dx, drag.top - dy);
-  });
-  function endDrag() {
-    if (drag && drag.moved) {
-      // Щелчок, родившийся из перетаскивания, приближать не должен.
-      const eat = function (ev) { ev.stopPropagation(); };
-      rigBody.addEventListener('click', eat, { capture: true, once: true });
+    if (!drag.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < 3) return;
+      drag.moved = true;
+      rigBody.setPointerCapture(e.pointerId);
+      rig.classList.add('dragging');
+      hideLinkHint();
     }
+    rigBody.scrollTo(drag.left - dx, drag.top - dy);
+  });
+  function endDrag(e) {
+    if (!drag || (e?.pointerId != null && drag.id !== e.pointerId)) return;
+    dragClick = drag.moved && e?.type === 'pointerup';
+    if (rigBody.hasPointerCapture(drag.id)) rigBody.releasePointerCapture(drag.id);
     drag = null;
     rig.classList.remove('dragging');
   }
   rigBody.addEventListener('pointerup', endDrag);
   rigBody.addEventListener('pointercancel', endDrag);
-  rigBody.addEventListener('pointerleave', endDrag);
+  rigBody.addEventListener('lostpointercapture', endDrag);
+  rigBody.addEventListener('pointerleave', function (e) {
+    if (!drag?.moved) endDrag(e);
+  });
+  window.addEventListener('blur', endDrag);
 
   // ── Part numbers of the units ──────────────────────────────────────────
   // Clicking the hash copies it and opens the commit: on a real board a part
@@ -1335,7 +1294,7 @@
     chassis.querySelectorAll('[data-for="' + group + '"]').forEach(function (n) {
       n.classList.toggle('lit', on);
     });
-    if (on) ringTo(group);
+    if (on && !rig.classList.contains('service')) ringTo(group);
     rig.classList.toggle('spot', on);
   }
   chassis.querySelectorAll('[data-group], [data-for]').forEach(function (n) {

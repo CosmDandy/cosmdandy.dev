@@ -81,7 +81,8 @@
     // Пока экран поднят, подписей узлов нет: монитор занимает ровно то место,
     // где они лежат, и всплывать под ним им незачем.
     rig.classList.add('tags-off');
-    shadow(true);
+    hideLinkHint();
+    shadow(wide.matches);
     // Focus has to be moved by hand — showModal() used to do it. Without this
     // the first keystroke would go to whatever was focused before.
     crt.focus({ preventScroll: true });
@@ -130,7 +131,7 @@
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
   // она поднята, клавиши принадлежат ей одной.
   document.addEventListener('keydown', function (e) {
-    if (!crtOpen) return;
+    if (!crtOpen || !wide.matches) return;
     if (overlay) { handleOverlayKey(e); return; }
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
@@ -151,7 +152,7 @@
   // внутри F1 показывает помощь. F11 — выбор устройства загрузки, как на
   // живой машине, и F12 рядом, потому что половина вендоров вешает его туда.
   document.addEventListener('keydown', function (e) {
-    if (crtOpen) return;
+    if (crtOpen || !wide.matches) return;
     // Клавишу, которой экран только что закрыли, второй раз не разбираем.
     // Оба обработчика висят на document в фазе перехвата и получают ОДНО и то
     // же нажатие: Enter на «Yes» в подтверждении закрывает Setup — и тут же
