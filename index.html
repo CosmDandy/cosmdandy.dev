@@ -141,9 +141,9 @@
     <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="style.css?v=2b298cae">
-    <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=4e74c16e" id="rig-style">
-    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=bd6d6975" id="rig-script">
-    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=54aa27b3" crossorigin id="rig-art">
+    <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=0ba5affa" id="rig-style">
+    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=6c6a07eb" id="rig-script">
+    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=44754d7e" crossorigin id="rig-art">
 
     <script type="application/ld+json">
     {
@@ -579,7 +579,7 @@
         <div class="stage">
             <div class="chassis" id="chassis"></div>
 
-            <!-- The machine's screen: POST → BIOS Setup → top.
+            <!-- The machine's screen: POST → BIOS Setup.
                  This is the service cover turned into a display. The panel
                  sits in the same coordinates as the board, leans into the
                  same plane and arrives from above with the motion of a cover
@@ -593,7 +593,7 @@
                  screen would go inert along with it.
                  Logic — tools/board/parts/screen.js, looks — screen.css. -->
             <div class="crt" id="crt" role="dialog" aria-modal="true"
-                 aria-label="Экран сервера: POST, BIOS Setup, top" aria-hidden="true">
+                 aria-label="Экран сервера: POST, BIOS Setup" aria-hidden="true">
                 <div class="crt-glass">
                     <div class="crt-post" id="crt-post" hidden>
                         <!-- Тихая загрузка прячет ленту за логотипом. Строки при
@@ -623,12 +623,6 @@
                         </div>
                     </div>
 
-                    <div class="crt-top" id="crt-top" hidden>
-                        <div class="crt-top-head" id="crt-top-head"></div>
-                        <div class="crt-top-grid" id="crt-top-grid"></div>
-                        <div class="crt-top-hint">q · Esc · Ctrl+C — выход</div>
-                    </div>
-
                     <!-- Накладка поверх любого режима: рамка подтверждения,
                          всплывающее меню загрузки, окно помощи по F1 и запрос
                          пароля. Разметка одна на всех — различаются они
@@ -648,7 +642,7 @@
 
         <div class="service-tools">
             <div class="service-dock" role="group" aria-label="Service tools">
-                <button type="button" id="dock-terminal" aria-label="Terminal" aria-controls="terminal" aria-expanded="true">
+                <button type="button" class="dock-terminal" id="dock-terminal" aria-label="Terminal" aria-controls="terminal" aria-expanded="true">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
                 </button>
                 <button type="button" id="dock-history" aria-label="Board history" aria-controls="timeline" aria-expanded="false">
@@ -683,15 +677,16 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
                     <span class="con-spec">CD93-FS1 · 1U</span>
                     <span class="con-up">up <span id="uptime">--:--</span></span>
-                    <button type="button" id="terminal-min" aria-label="Minimize terminal" title="Minimize">
+                    <button type="button" class="terminal-min" id="terminal-min" aria-label="Minimize terminal" title="Minimize">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14"/></svg>
                     </button>
-                    <button type="button" id="terminal-max" aria-label="Maximize terminal" title="Maximize">
+                    <button type="button" class="terminal-max" id="terminal-max" aria-label="Maximize terminal" title="Maximize">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
                     </button>
                 </header>
                 <div class="console-log" id="log" role="log" aria-label="Console output"></div>
+                <pre class="terminal-top" tabindex="0" aria-label="Process monitor. Press q to quit." hidden><span></span><b></b><span></span></pre>
                 <form class="prompt" id="prompt-form" autocomplete="off">
                     <span class="ps1">cosmdandy@cd93:<span id="ps1-cwd">~</span>$</span>
                     <span class="prompt-field">
@@ -995,7 +990,7 @@
          the same run as the schematic. The console reads it instead of
          remembering numbers of its own. -->
     <!-- SPEC:BEGIN -->
-<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":164,"sha":"F286850"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
+<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":165,"sha":"2BBF87D"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
 <!-- SPEC:END -->
 
     <script>

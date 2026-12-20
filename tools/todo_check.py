@@ -1567,12 +1567,12 @@ def l9():
             or f'кегль строк: {size and size.group(1)}, {sub and sub.group(1)}')
 
 
-@check('L4', 'board history opens on demand from the dock or shell')
+@check('L4', 'board history opens on demand from the dock')
 def l4():
     if 'id="dock-history"' not in HTML or 'setHistory(timeline.hidden)' not in JS:
         return 'no board history control in the service dock'
-    if "name: 'revisions'" not in JS or "setHistory(arg === 'on')" not in JS:
-        return 'the shell cannot open board history'
+    if re.search(r"name: 'revisions?'", JS):
+        return 'board history is still exposed as a shell command'
     mode = JS[JS.index('function toggleService()'):JS.index("onBoard('svc-switch'")]
     return not re.search(r'initTimeline\(|setHistory\(true\)', mode) or 'service mode preloads history'
 
@@ -2629,20 +2629,10 @@ def an2():
     return 'Path(__file__).resolve().parents[1]' in src or 'корень репозитория считается не от скрипта'
 
 
-@check('AN3', 'лента включается и выключается командой')
+@check('AN3', 'closing board history restores the live board')
 def an3():
-    term = (ROOT / 'tools/board/parts/term.js').read_text(encoding='utf-8')
-    zone = term[term.find("name: 'revisions'"):]
-    zone = zone[:zone.find('});')]
-    if "usage: 'revisions on|off'" not in zone:
-        return 'команда не объявляет on|off'
-    if "'on'" not in zone or "'off'" not in zone:
-        return 'разбора on/off нет'
-    # Выйти из ленты, оставшись на старой схеме, нельзя: ползунка уже не будет.
     drawer = JS[JS.index('function setHistory('):JS.index('historyButton.addEventListener')]
-    if "setHistory(arg === 'on')" not in zone or 'showRev(revs.length - 1)' not in drawer:
-        return 'off не возвращает машину на текущую сборку'
-    return "complete: function" in zone or 'нет дополнения по Tab'
+    return 'showRev(revs.length - 1)' in drawer or 'closing the drawer leaves an archived board'
 
 
 @check('AN4', 'схема с ленты — снимок: не движется и не нажимается')

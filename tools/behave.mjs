@@ -339,22 +339,20 @@ const shut = await page.evaluate(() => {
 });
 check('закрытый экран спрятан от читалки, и фокус из него ушёл',
   shut.hidden === 'true' && !shut.inside, JSON.stringify(shut));
-
-// 16. top shows the same metrics the gauges used to, and leaves on q.
-await page.evaluate(() => window.__rig.exec('top'));
-await page.waitForTimeout(600);
-check('top opens the screen', (await crt()).mode === 'top', JSON.stringify(await crt()));
+await run('service on');
+await run('top');
+const monitor = page.locator('.terminal-top');
+const firstSample = await monitor.innerText();
+check('top uses the terminal, not the BIOS screen', !(await crt()).open && await monitor.isVisible() &&
+      ['top - ', 'Tasks:', '%Cpu(s)', 'GiB Mem', 'GiB Swap', 'PID', 'USER', 'TIME+', 'COMMAND'].every(s => firstSample.includes(s)), firstSample.slice(0, 100));
+await page.waitForFunction(old => document.querySelector('.terminal-top').innerText !== old, firstSample);
 await page.keyboard.press('q');
-await page.waitForTimeout(400);
-check('q closes top', !(await crt()).open, JSON.stringify(await crt()));
+check('q restores scrollback after top', await monitor.isHidden() && (await logText()).includes('$ top'), 'top');
+await run('service off');
 
-// 16b. In each mode exactly one panel is visible. The panels are switched with
-// the hidden attribute, and each has its own display — the browser rule for
-// [hidden] loses to it, and all three showed at once, three windows on top of
-// one another.
 await page.evaluate(() => window.__rig.exec('bios'));
 await page.waitForTimeout(400);
-const shown = await page.evaluate(() => ['.crt-post', '.crt-setup', '.crt-top']
+const shown = await page.evaluate(() => ['.crt-post', '.crt-setup']
   .filter(s => getComputedStyle(document.querySelector(s)).display !== 'none'));
 check('one panel is visible in setup', shown.length === 1 && shown[0] === '.crt-setup', shown.join(','));
 await page.keyboard.press('Escape');
@@ -1153,7 +1151,6 @@ await p5.close();
 //   · архивная схема — снимок, а не машина: до шестидесятой ревизии лопасти
 //     висели на <path> без своей точки вращения, и сегодняшняя анимация
 //     уносила их в левый верхний угол холста;
-//   · сама команда стала on|off.
 const p6 = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 p6.on('pageerror', e => errors.push(String(e)));
 await p6.addInitScript(() => {
@@ -1230,6 +1227,7 @@ await prompt6.fill('whoami');
 await prompt6.press('Enter');
 await prompt6.fill('hel');
 await p6.locator('#terminal-min').click();
+await term.waitFor({ state: 'hidden' });
 check('minimized terminal leaves the board and dock available',
       await term.isHidden() && await p6.locator('#dock-terminal').isVisible(), 'minimize');
 await p6.locator('#dock-terminal').click();
@@ -1240,15 +1238,84 @@ await p6.keyboard.press('ArrowUp');
 check('restored input has focus and command history', await prompt6.inputValue() === 'whoami', await prompt6.inputValue());
 await p6.locator('#terminal-max').click();
 check('maximize keeps the shell ready to type', await prompt6.evaluate(el => el === document.activeElement), 'focus');
-await prompt6.fill('top');
-await prompt6.press('Enter');
+const command6 = async text => {
+  const input = p6.locator('.rig-side.active input');
+  await input.fill(text);
+  await input.press('Enter');
+};
+const focused6 = sel => p6.locator(sel).evaluate(el => el === document.activeElement);
+await command6('top');
+check('top stays inside the maximized terminal', await focused6('#terminal .terminal-top') &&
+      await p6.locator('#crt').isHidden() && await prompt6.isHidden(), 'top');
+await p6.keyboard.press('Escape');
+check('Escape quits only top', await focused6('#prompt') && await p6.locator('#terminal.maximized').isVisible(), 'top');
+await command6('bios');
 await p6.locator('#crt.on').waitFor();
 check('the machine screen covers even a maximized terminal', await term.isHidden(), 'screen');
 await p6.keyboard.press('Escape');
 await p6.locator('#terminal.maximized').waitFor();
 check('closing the machine screen returns focus to the prompt',
       await prompt6.evaluate(el => el === document.activeElement), 'focus');
-await p6.locator('#terminal-max').click();
+await command6('cd /proc');
+await command6('term');
+check('a new terminal restores the previous window and takes focus',
+      await focused6('#prompt-2') && JSON.stringify(await box6(term)) === JSON.stringify(resized6) &&
+      (await p6.evaluate(() => window.__rig.cwd())) === '/home/cosmdandy', 'term');
+await command6('cd /sys');
+await command6('term');
+await command6('term');
+const slots6 = await p6.locator('.dock-terminal').evaluateAll(buttons => buttons.map(el => el.getAttribute('aria-label')));
+check('three numbered dock buttons and no fourth shell', slots6.join(',') === 'Terminal 1,Terminal 2,Terminal 3' &&
+      await p6.locator('.rig-side').count() === 3 && (await p6.locator('#log-3').innerText()).includes('limit of 3'), slots6);
+await p6.locator('#prompt-3').fill('pending');
+await p6.locator('#dock-terminal-2').click();
+check('the dock raises a visible shell without minimizing it', await focused6('#prompt-2') &&
+      await p6.locator('#dock-terminal-2').getAttribute('aria-current') === 'true' &&
+      (await p6.evaluate(() => window.__rig.cwd())) === '/sys', 'focus');
+await command6('top');
+await box6(p6.locator('#terminal-2'));
+await term.locator('.terminal-title').click({ position: { x: 25, y: 17 } });
+check('clicking the exposed window transfers focus without closing another top', await focused6('#prompt') &&
+      await p6.locator('#terminal-2 .terminal-top').isVisible(), 'focus');
+await p6.keyboard.press('ArrowUp');
+await p6.keyboard.press('ArrowUp');
+check('history, paths, drafts and output belong to their own shell', await prompt6.inputValue() === 'cd /proc' &&
+      await p6.locator('#prompt-3').inputValue() === 'pending' && !(await p6.locator('#log').innerText()).includes('cd /sys') &&
+      await p6.evaluate(() => window.__rig.complete('cat cpu').includes('cpuinfo')), 'shell state');
+await command6('top');
+check('two independent monitors can run together', await p6.locator('.terminal-top:visible').count() === 2, 'top');
+await p6.keyboard.press('Control+c');
+check('Ctrl+C quits only the focused monitor', await focused6('#prompt') && await p6.locator('#terminal-2 .terminal-top').isVisible(), 'top');
+await p6.locator('#dock-terminal-2').click();
+await p6.keyboard.press('q');
+await command6('exit');
+check('exit closes only the active terminal', await focused6('#prompt') && await p6.locator('#terminal-2').count() === 0 &&
+      await p6.locator('.dock-terminal').count() === 2 && await rigHas('service'), 'exit');
+await command6('term');
+check('a freed slot opens a clean shell', await focused6('#prompt-2') && await p6.locator('#log-2').innerText() === '' &&
+      await p6.evaluate(() => window.__rig.cwd() === '/home/cosmdandy'), 'reuse');
+await command6('exit');
+await command6('exit');
+check('the last shell is unnumbered and keeps its input', await focused6('#prompt-3') &&
+      await p6.locator('.dock-terminal').getAttribute('aria-label') === 'Terminal' &&
+      await p6.locator('#prompt-3').inputValue() === 'pending', 'exit');
+await box6(p6.locator('#terminal-3'));
+const fade6 = await p6.evaluate(() => {
+  window.__rig.exec('exit');
+  return ['.service-dock', '.rig-side'].map(sel => {
+    const el = document.querySelector(sel);
+    const fade = el.getAnimations().find(a => a.transitionProperty === 'opacity');
+    if (!fade) return false;
+    fade.currentTime = fade.effect.getTiming().duration / 2;
+    const style = getComputedStyle(el);
+    return +style.opacity > 0 && +style.opacity < 1 && style.pointerEvents === 'none';
+  });
+});
+await p6.locator('.service-dock').waitFor({ state: 'hidden' });
+check('last exit fades both tools without leaving a clickable surface', !(await rigHas('service')) && fade6.every(Boolean), fade6);
+await tap6('#svc-switch');
+check('reentering after exit starts a fresh single shell', await focused6('#prompt') && await p6.locator('.rig-side').count() === 1 &&
+      !(await p6.locator('#log').innerText()).includes('pending'), 'restart');
 await p6.reload();
 await p6.locator('#rig.ready #svc-switch').click();
 check('normal window bounds persist across reloads',
@@ -1260,7 +1327,11 @@ check('terminal fits a smaller viewport and keeps the dock clear',
       small6.x >= dockBox.width && small6.x + small6.width <= 824 && small6.y >= 0 && small6.y + small6.height <= 510,
       JSON.stringify(small6));
 await p6.setViewportSize({ width: 900, height: 585 });
-await p6.locator('#dock-terminal').click();
+await command6('top');
+check('top keeps the process column visible in a narrow window', await term.locator('.terminal-top').evaluate(el =>
+  el.scrollWidth <= el.clientWidth && el.innerText.includes('COMMAND')), 'narrow top');
+await p6.keyboard.press('q');
+await p6.locator('#terminal-min').click();
 await p6.locator('#dock-diagnostics').click();
 const diag6 = await box6(p6.locator('.lightpath'));
 check('diagnostics opens the physical panel clear of the dock',
@@ -1274,10 +1345,13 @@ await p6.locator('#dock-history').click();
 await p6.locator('[data-rev][aria-current]').waitFor();
 check('opening history loads the index, not the snapshots', historyRequests.length === 1 &&
       historyRequests[0].endsWith('history/index.json'), historyRequests);
-await p6.evaluate(() => window.__rig.exec('revisions off'));
-check('revisions off closes the drawer', await menu.isHidden(), 'timeline');
-await p6.evaluate(() => window.__rig.exec('revisions on'));
-check('revisions on reopens it', await menu.isVisible(), 'timeline');
+await p6.locator('#history-close').click();
+await menu.waitFor({ state: 'hidden' });
+check('history is dock-only, with shell history still available', await p6.evaluate(() =>
+  window.__rig.names().includes('history') && !window.__rig.complete('revi').length &&
+  !window.__rig.names().some(name => /^revisions?$/.test(name))), 'commands');
+await p6.locator('#dock-history').click();
+check('the dock reopens history', await menu.isVisible(), 'timeline');
 
 // Ревизия 58 (в ленте — 59-я) — последняя, где лопасти были на <path>.
 await slide(58);
@@ -1298,9 +1372,9 @@ await p6.locator('#revision-live').click();
 check('Live restores the board without closing history', !(await rigHas('archive')) && await menu.isVisible(), 'live');
 await slide(58);
 check('returning to a cached revision does not fetch another snapshot', historyRequests.length === 2, historyRequests);
-await p6.evaluate(() => window.__rig.exec('revisions off'));
-check('revisions off returns from an archive to the live board',
-      !(await rigHas('archive')) && await menu.isHidden(), 'revisions off');
+await p6.locator('#dock-history').click();
+await menu.waitFor({ state: 'hidden' });
+check('closing history from the dock restores the live board', !(await rigHas('archive')), 'archive');
 await clickTab();
 check('the hardware still responds after leaving history', await rigHas('lp-open'), 'lp-open');
 check('сегодняшняя схема снова машина, а не снимок', !(await rigHas('archive')), 'archive');

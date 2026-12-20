@@ -746,10 +746,9 @@ body.view-rig .sfx-btn { display: grid; }
 
 
   /* ── term ──────────────────────────────── */
-.service-tools { display: none; }
-.rig.service:not(.zoom) { z-index: auto; }
-.rig.service:not(.zoom) .service-tools:not([inert]) {
-  display: block;
+.rig:is(.service, .stowing):not(.zoom) { z-index: auto; }
+.rig.zoom .service-tools, .rig.service .service-tools[inert] { display: none; }
+.service-tools {
   --con-bg: linear-gradient(160deg, rgba(17, 34, 41, 0.93), rgba(7, 17, 22, 0.92));
   --accent: #60d4c7;
   --dim: #8ca4ac;
@@ -757,8 +756,8 @@ body.view-rig .sfx-btn { display: grid; }
   font: 0.83rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   color: #d3e2e5;
 }
-.service-tools [hidden] { display: none; }
-.service-tools > :not([hidden]) {
+.service-tools > * [hidden] { display: none; }
+.service-tools > * {
   position: fixed;
   display: flex;
   flex-direction: column;
@@ -767,9 +766,16 @@ body.view-rig .sfx-btn { display: grid; }
   border: 1px solid rgba(181, 220, 229, 0.2);
   border-radius: 13px;
   box-shadow: 0 16px 48px -12px #000b, 0 2px 6px #0004, inset 0 1px #ffffff08;
-  animation: service-enter 0.2s ease-out;
+  opacity: 0; translate: 0 6px; visibility: hidden; pointer-events: none;
+  transition: opacity 0.2s ease, translate 0.2s ease, visibility 0s 0.2s;
 }
-@keyframes service-enter { from { opacity: 0; translate: 0 6px; } }
+.rig.service .service-tools > :not([hidden]) {
+  opacity: 1; translate: none; visibility: visible; pointer-events: auto;
+  transition-delay: 0s;
+}
+@starting-style {
+  .rig.service .service-tools > :not([hidden]) { opacity: 0; translate: 0 6px; }
+}
 .service-tools svg {
   display: block;
   width: 18px; height: 18px;
@@ -795,14 +801,25 @@ body.view-rig .sfx-btn { display: grid; }
   user-select: none;
 }
 
-.service-tools > .service-dock:not([hidden]) {
+.service-tools > .service-dock {
   left: 0; top: 50%; transform: translateY(-50%);
   z-index: 20;
-  padding: 7px; gap: 5px;
+  padding: 7px; gap: clamp(1px, 1.5vh, 5px);
   border-left: none; border-radius: 0 14px 14px 0;
 }
 .service-dock button { position: relative; width: 38px; height: 38px; border-radius: 9px; }
 .service-dock svg { width: 21px; height: 21px; }
+.multiple .dock-terminal::before {
+  content: attr(data-number); position: absolute; right: 1px; bottom: 1px;
+  display: grid; place-items: center; width: 15px; height: 15px;
+  font: 600 11px/1 ui-monospace, monospace;
+  background: #11252d; border-radius: 5px;
+}
+.multiple .dock-terminal[aria-current="false"][aria-expanded="true"] { background: #d3f0ff0a; color: #b0c5c9; }
+.multiple .dock-terminal[aria-current="true"]::before { color: #0a1a1e; background: var(--accent); }
+@media (max-height: 325px) {
+  .service-dock button { height: calc((100vh - 60px) / 7); }
+}
 .service-dock :is([aria-expanded="true"], [aria-pressed="true"]) {
   color: var(--accent); background: #41cabb20;
 }
@@ -859,13 +876,17 @@ body.view-rig .sfx-btn { display: grid; }
 }
 #revision-link:hover { text-decoration: underline; }
 
-.rig-side { z-index: 12; }
+.rig-side { z-index: var(--stack); container-type: inline-size; }
+.multiple .rig-side.active { border-color: #60d4c782; }
+.multiple .rig-side:not(.active) .terminal-title > svg { color: var(--dim); }
 .service-tools > .rig-side.maximized {
-  inset: 0; z-index: 50; border: none; border-radius: 0;
+  inset: 0 !important; width: auto !important; height: auto !important;
+  z-index: 50; border: none; border-radius: 0;
   background: #09171d;
 }
-.rig-side:not(.maximized) #terminal-max svg:last-child,
-.rig-side.maximized #terminal-max svg:first-child,
+.service-tools.multiple > .rig-side.maximized { left: 56px !important; z-index: 18; }
+.rig-side:not(.maximized) .terminal-max svg:last-child,
+.rig-side.maximized .terminal-max svg:first-child,
 .rig-side.maximized [data-edge] { display: none; }
 .terminal-title { cursor: grab; touch-action: none; }
 .terminal-title:active { cursor: grabbing; }
@@ -876,6 +897,14 @@ body.view-rig .sfx-btn { display: grid; }
   flex: none; margin: 0 5px; padding-right: 14px; border-right: 1px solid var(--line);
   font-size: 0.72rem; color: var(--dim);
 }
+.terminal-top {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  margin: 0; padding: 10px 12px; outline: none; scrollbar-width: thin;
+  font: inherit; font-size: clamp(11px, 2.1cqw, 14px); line-height: 1.32; white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.terminal-top b { display: block; margin-top: 0.7em; color: #0d1a1f; background: #d3e2e5; font-weight: 500; }
+.rig-side:has(.terminal-top:not([hidden])) :is(.console-log, .prompt) { display: none; }
 .console-log {
   flex: 1; min-height: 0; padding: 13px 16px;
   overflow: auto; overscroll-behavior: contain;
@@ -2541,7 +2570,7 @@ a.callout.lit .co-dot { fill: var(--head); }
 .chassis.loading { opacity: 0.55; transition: opacity 0.18s ease; }
 
 /* ── screen ──────────────────────────────── */
-/* Screen of the machine: POST → BIOS Setup → top.
+/* Screen of the machine: POST → BIOS Setup.
  *
  * This is the service cover turned into a display. The panel sits in the
  * board's own box, leans into the same plane as the chassis and arrives from
@@ -2837,56 +2866,6 @@ a.callout.lit .co-dot { fill: var(--head); }
   color: #000;
   font-size: 0.8em;
   letter-spacing: 0.02em;
-}
-
-/* ── top ──────────────────────────────────────────────────────────────── */
-.crt-top {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  padding: 4cqh 4cqw;
-  display: flex;
-  flex-direction: column;
-  gap: 3cqh;
-}
-.crt-top-head {
-  color: var(--crt-head);
-  font-size: clamp(9px, 1.6cqw, 16px);
-  white-space: pre-wrap;
-}
-.crt-top-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16cqw, 1fr));
-  gap: 2cqw;
-  align-content: start;
-}
-.crt-top-card {
-  border: 1px solid var(--crt-dim);
-  border-radius: 6px;
-  padding: 1.6cqh 1.8cqw;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.crt-top-label {
-  color: var(--crt-dim);
-  font-size: 0.75em;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.crt-top-value {
-  color: var(--crt-cyan);
-  font-size: clamp(16px, 3.6cqw, 38px);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.crt-top-value.warn { color: var(--crt-amber); }
-.crt-top-spark { width: 100%; height: 6cqh; display: block; }
-.crt-top-hint {
-  color: var(--crt-dim);
-  font-size: 0.75em;
-  text-align: center;
 }
 
 /* ── Накладки ─────────────────────────────────────────────────────────── */

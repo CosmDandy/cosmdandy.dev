@@ -13,7 +13,6 @@
  */
 (function () {
   const rig = document.getElementById('rig');
-  const log = document.getElementById('log');
   const chassis = document.getElementById('chassis');
   // Поле, по которому машину возят в режиме лупы: прокрутка своя, и
   // приближение считает координаты от него.
@@ -1223,7 +1222,7 @@
   });
 
   // ── Console ────────────────────────────────────────────────────────────
-  function line(text, cls) {
+  function line(text, cls, log = activeShell.log) {
     const d = document.createElement('div');
     d.className = cls || '';
     d.textContent = text;
@@ -1377,8 +1376,8 @@
     if (item) showRev(Number(item.dataset.rev));
   });
   document.addEventListener('keydown', function (e) {
-    if (timeline.hidden || !revs.length || screenOpen() || terminal.classList.contains('maximized')) return;
-    if (e.target.closest('input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (timeline.hidden || !revs.length || screenOpen() || activeShell.terminal.classList.contains('maximized')) return;
+    if (e.target.closest('.rig-side, input, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
     const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key];
     if (!delta) return;
     e.preventDefault();
@@ -1706,8 +1705,7 @@
     rig.classList.toggle('blackout', down);
     // Консоль — это SOL к BMC, а BMC питается от той же дежурки. Обесточили
     // машину — набирать команды стало некуда и некому.
-    const promptField = document.getElementById('prompt');
-    if (promptField) promptField.disabled = down;
+    for (const shell of shells) shell.prompt.disabled = down;
     if (down) {
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
@@ -1776,12 +1774,21 @@
 
   // ── Uptime ─────────────────────────────────────────────────────────────
   let t0 = Date.now();
-  const uptimeEl = document.getElementById('uptime');
 
   function tick() {
-    if (!rig.classList.contains('on')) { uptimeEl.textContent = '--:--'; return; }
-    const s = Math.floor((Date.now() - t0) / 1000);
-    uptimeEl.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    const on = rig.classList.contains('on');
+    const s = upSeconds();
+    const time = on ? String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : '--:--';
+    let sample;
+    for (const shell of shells) {
+      shell.uptime.textContent = time;
+      if (shell.monitor.hidden) continue;
+      if (!on) closeTop(shell);
+      else if (!shell.terminal.hidden && !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
+        sample ||= topSample();
+        renderTop(shell.monitor, sample);
+      }
+    }
   }
 
   // ── Service mode ───────────────────────────────────────────────────────
@@ -1815,15 +1822,14 @@
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
-    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
+    serviceTools.inert = !on || screenOpen();
+    if (on && !rig.classList.contains('zoom')) startTerminals();
+    line(on ? 'service mode engaged · type term to open another terminal · help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
-    if (on) {
-      if (!rig.classList.contains('zoom')) showTerminal(true);
-      return;
-    }
+    if (on) return;
+    gesture = null;
     if (!timeline.hidden) setHistory(false);
     layersButton.setAttribute('aria-expanded', 'false');
-    maximizeTerminal(false);
     // The diagnostics panel does not slide out by itself: in service mode it
     // is not always wanted, and it takes up a lot of room. Closing it on the
     // way out is another matter: outside service mode there is no reason for
@@ -1869,7 +1875,8 @@
     if (e.key !== 'Escape') return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
-    if (e.target === promptInput && ghostRest.textContent) return;
+    const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
+    if (e.target === monitor || (e.target === promptInput && ghostRest.textContent)) return;
     if (rig.classList.contains('zoom')) setZoom(false);
     else if (terminal.classList.contains('maximized')) maximizeTerminal(false);
     else if (!timeline.hidden) {
@@ -2099,7 +2106,7 @@
     try { return nv; } catch (e) { return {}; }
   }
 
-  let cwd = '/home/cosmdandy';
+  const home = '/home/cosmdandy';
 
   // ── Parsing the line ───────────────────────────────────────────────────
   // It used to be: split on spaces and everything down to lower case — that
@@ -2140,15 +2147,12 @@
   }
 
   // ── History ────────────────────────────────────────────────────────────
-  const history = [];
-  let pos = 0;
-  let draft = '';
-
   // `!!` — the previous line, `!7` — the seventh, `!se` — the last one on
   // "se". What it expands to is echoed and goes into the history already
   // expanded: that is how bash behaves, and that way it is clear what
   // exactly ran.
   function expand(raw) {
+    const { history } = activeShell;
     const s = raw.trim();
     if (s[0] !== '!' || !s.length) return raw;
     const rest = s.slice(1);
@@ -2182,8 +2186,11 @@
       argv: argv,
       args: argv.slice(1),
       stdin: stdin || null,
-      cwd: cwd,
-      setCwd: function (p) { cwd = p; refreshPs1(); },
+      cwd: activeShell.cwd,
+      setCwd: function (p) {
+        activeShell.cwd = p;
+        activeShell.terminal.querySelector('.ps1 span').textContent = p === home ? '~' : p;
+      },
       nv: nvBag(),
       HW: HW,
       rig: rig,
@@ -2207,8 +2214,10 @@
     return score >= 2 ? best : '';
   }
 
-  function exec(raw) {
+  function exec(raw, record = false) {
+    const { history, log } = activeShell;
     const expanded = expand(raw);
+    if (record && history.at(-1) !== raw) history.push(raw);
     if (expanded !== raw.trim() && expanded) line('$ ' + expanded, 'muted');
     else line('$ ' + raw.trim(), 'muted');
     const text = expanded || raw;
@@ -2237,7 +2246,7 @@
              + 'например ' + text.split('|')[0].trim() + ' | wc', c: 'muted' },
       ]);
     }
-    печать.forEach(function (row) { line(row.t, row.c || ''); });
+    печать.forEach(function (row) { line(row.t, row.c || '', log); });
     return out || [];
   }
 
@@ -2277,42 +2286,25 @@
     },
   });
 
-  // Лента ревизий. На живом сайте она не поднимается сама: это восемьдесят
-  // схем, и качать их, зайдя посмотреть визитку, незачем. Кто хочет увидеть,
-  // как машина росла, — просит об этом сам, и тогда качается по одной схеме за
-  // ход ползунка. Локально лента была и есть, там просить нечего.
-  //
-  // Имя не history: так зовётся история команд оболочки, и вторая команда с
-  // тем же именем в реестр не встаёт — он её отвергает, а страница падает на
-  // этом ещё до того, как соберётся консоль.
   cmd({
-    name: 'revisions',
-    group: 'МАШИНА',
-    brief: 'board history',
-    usage: 'revisions on|off',
-    complete: function (argv, i) { return i === 1 ? ['on', 'off'] : []; },
-    help: ['Open board history and use the arrow keys to browse snapshots.',
-           'Close history to return to the live board.'],
-    run: function (ctx) {
-      const arg = String(ctx.args[0] || '').toLowerCase();
-      if (arg === 'on' || arg === 'off') {
-        setHistory(arg === 'on');
-        return [];
-      }
-      return [{ t: 'revisions on|off', c: 'warn' },
-              { t: 'history: ' + (timeline.hidden ? 'off' : 'on'), c: 'muted' }];
-    },
+    name: 'term', group: 'ОБОЛОЧКА', brief: 'Open another terminal (up to 3)',
+    sink: true, run: openTerminal,
+  });
+
+  cmd({
+    name: 'exit', group: 'ОБОЛОЧКА', brief: 'Close this terminal; the last one leaves service mode',
+    sink: true, run: exitTerminal,
   });
 
   cmd({
     name: 'clear', group: 'ОБОЛОЧКА', brief: 'очистить лог', usage: 'clear',
-    run: function () { log.innerHTML = ''; return []; },
+    run: function () { activeShell.log.replaceChildren(); return []; },
   });
 
   cmd({
     name: 'history', group: 'ОБОЛОЧКА', brief: 'что уже набирали', usage: 'history',
     run: function () {
-      return history.map(function (h, i) { return { t: String(i + 1).padStart(4) + '  ' + h, c: 'muted' }; });
+      return activeShell.history.map(function (h, i) { return { t: String(i + 1).padStart(4) + '  ' + h, c: 'muted' }; });
     },
   });
 
@@ -2344,6 +2336,7 @@
   // only one or they all share a prefix; if there are no candidates — the
   // last command from the history that starts this way, as in fish.
   function ghostFor(text) {
+    const { history } = activeShell;
     if (!text) return '';
     const cand = complete(text);
     if (cand.length) {
@@ -2365,18 +2358,14 @@
   }
 
   // ── The input field ────────────────────────────────────────────────────
-  const promptInput = document.getElementById('prompt');
-  const terminal = document.getElementById('terminal');
-  const terminalButton = document.getElementById('dock-terminal');
-  const maxButton = document.getElementById('terminal-max');
+  const shells = [];
+  const terminalTemplate = document.getElementById('terminal');
+  const launcherTemplate = document.getElementById('dock-terminal');
+  const serviceTools = terminalTemplate.parentElement;
+  terminalTemplate.remove();
+  launcherTemplate.remove();
+  let activeShell;
   let gesture;
-
-  function placeTerminal(frame) {
-    const { x, y, width, height } = frame;
-    Object.assign(terminal.style, {
-      left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px'
-    });
-  }
 
   const bounded = (n, min, max) => Math.max(min, Math.min(n, max));
   const minWidth = 360;
@@ -2384,9 +2373,119 @@
   const dockSpace = 64;
   const margin = 8;
 
-  function fitTerminal() {
+  function createTerminal(slot, frame) {
+    const terminal = terminalTemplate.cloneNode(true);
+    const button = launcherTemplate.cloneNode(true);
+    if (slot !== 1) {
+      for (const el of [button, terminal, ...terminal.querySelectorAll('[id]')]) el.id += '-' + slot;
+      button.setAttribute('aria-controls', terminal.id);
+    }
+    const shell = {
+      slot, terminal, button, frame, history: [], cwd: home,
+      log: terminal.querySelector('.console-log'),
+      prompt: terminal.querySelector('input'),
+      ghost: terminal.querySelector('.ghost-rest'),
+      monitor: terminal.querySelector('.terminal-top'),
+      uptime: terminal.querySelector('.con-up span'),
+      maxButton: terminal.querySelector('.terminal-max'),
+    };
+    const next = shells.filter(s => s.slot > slot).sort((a, b) => a.slot - b.slot)[0];
+    historyButton.parentNode.insertBefore(button, next ? next.button : historyButton);
+    serviceTools.appendChild(terminal);
+    shells.push(shell);
+    bindTerminal(shell);
+    bindPrompt(shell);
+    raiseTerminal(shell);
+    return shell;
+  }
+
+  function syncTerminals() {
+    const multiple = shells.length > 1;
+    serviceTools.classList.toggle('multiple', multiple);
+    shells.forEach(function (shell, i) {
+      const { terminal, button, slot } = shell;
+      const label = multiple ? 'Terminal ' + slot : 'Terminal';
+      const current = shell === activeShell && !terminal.hidden;
+      terminal.setAttribute('aria-label', label);
+      terminal.querySelector('.con-spec').textContent = (multiple ? label + ' · ' : '') + specLine.textContent;
+      terminal.style.setProperty('--stack', 12 + i);
+      terminal.classList.toggle('active', current);
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-current', String(current));
+      button.setAttribute('aria-expanded', String(!terminal.hidden));
+      button.dataset.number = multiple ? slot : '';
+    });
+  }
+
+  function raiseTerminal(shell) {
+    if (activeShell === shell) return;
+    if (activeShell) maximizeTerminal(false);
+    shells.splice(shells.indexOf(shell), 1);
+    shells.push(shell);
+    activeShell = shell;
+    syncTerminals();
+  }
+
+  function focusTerminal() {
+    const { monitor, prompt } = activeShell;
+    (monitor.hidden ? prompt : monitor).focus({ preventScroll: true });
+  }
+
+  function showTerminal(shell) {
+    shell.terminal.hidden = false;
+    if (activeShell === shell) syncTerminals(); else raiseTerminal(shell);
+    fitTerminal(shell);
+    tick();
+    focusTerminal();
+  }
+
+  function openTerminal() {
+    const slot = [1, 2, 3].find(n => !shells.some(s => s.slot === n));
+    if (!slot) return [{ t: 'term: limit of 3 terminals reached', c: 'warn' }];
+    maximizeTerminal(false);
+    const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = activeShell.terminal;
+    showTerminal(createTerminal(slot, { x: x - 40, y: y + 44, width, height }));
+    return [];
+  }
+
+  function removeTerminal(shell) {
+    shells.splice(shells.indexOf(shell), 1);
+    shell.terminal.remove();
+    shell.button.remove();
+    activeShell = null;
+    gesture = null;
+  }
+
+  function exitTerminal() {
+    if (shells.length === 1) {
+      activeShell.ended = true;
+      svcOn(false);
+    } else {
+      removeTerminal(activeShell);
+      showTerminal(shells.findLast(s => !s.terminal.hidden) || shells.at(-1));
+    }
+    return [];
+  }
+
+  function startTerminals() {
+    if (activeShell.ended) {
+      removeTerminal(activeShell);
+      createTerminal(1, state.terminal);
+    }
+    maximizeTerminal(false);
+    shells.forEach(fitTerminal);
+    showTerminal(activeShell);
+  }
+
+  function placeTerminal(terminal, frame) {
+    const { x, y, width, height } = frame;
+    Object.assign(terminal.style, {
+      left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px'
+    });
+  }
+
+  function fitTerminal({ terminal, frame }) {
     if (terminal.hidden || terminal.classList.contains('maximized')) return;
-    const frame = state.terminal;
     const saved = frame && [frame.x, frame.y, frame.width, frame.height].every(Number.isFinite);
     const width = Math.min(innerWidth - dockSpace - margin,
       saved ? Math.max(frame.width, minWidth) : bounded(Math.round(innerWidth * 0.37), 420, 640));
@@ -2395,87 +2494,101 @@
       saved ? Math.max(frame.height, minHeight) : bounded(Math.round(bounds.height * 0.57), 210, 420));
     const x = bounded(saved ? frame.x : innerWidth - width - 24, dockSpace, innerWidth - width - margin);
     const y = bounded(saved ? frame.y : Math.round(bounds.top), margin, innerHeight - height - margin);
-    placeTerminal({ x, y, width, height });
+    placeTerminal(terminal, { x, y, width, height });
   }
 
   function maximizeTerminal(on) {
+    const { terminal, maxButton, log } = activeShell;
     if (on === terminal.classList.contains('maximized')) return;
     gesture = null;
     terminal.classList.toggle('maximized', on);
     maxButton.title = on ? 'Restore' : 'Maximize';
     maxButton.setAttribute('aria-label', maxButton.title + ' terminal');
-    if (on) terminal.removeAttribute('style'); else fitTerminal();
+    if (!on) fitTerminal(activeShell);
     log.scrollTop = log.scrollHeight;
   }
 
-  function showTerminal(on) {
-    if (!on) maximizeTerminal(false);
-    terminal.hidden = !on;
-    terminalButton.setAttribute('aria-expanded', String(on));
-    if (on) {
-      fitTerminal();
-      log.scrollTop = log.scrollHeight;
-      promptInput.focus({ preventScroll: true });
-    } else terminalButton.focus();
-  }
-
-  terminalButton.addEventListener('click', () => showTerminal(terminal.hidden));
-  document.getElementById('terminal-min').addEventListener('click', () => showTerminal(false));
-  maxButton.addEventListener('click', function () {
-    maximizeTerminal(!terminal.classList.contains('maximized'));
-    promptInput.focus({ preventScroll: true });
-  });
-  terminal.querySelector('.terminal-title').addEventListener('dblclick', function (e) {
-    if (!e.target.closest('button')) maxButton.click();
-  });
   window.addEventListener('resize', function () {
     gesture = null;
-    if (rig.classList.contains('service') && !rig.classList.contains('zoom')) fitTerminal();
+    if (rig.classList.contains('service') && !rig.classList.contains('zoom')) shells.forEach(fitTerminal);
   });
 
-  terminal.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0 || !e.isPrimary || terminal.classList.contains('maximized')) return;
-    const handle = e.target.closest('.terminal-title, [data-edge]');
-    if (!handle || e.target.closest('button')) return;
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    gesture = { id: e.pointerId, edge: handle.dataset.edge, start: terminal.getBoundingClientRect(),
-                x: e.clientX, y: e.clientY };
-  });
-  terminal.addEventListener('pointermove', function (e) {
-    if (!gesture || gesture.id !== e.pointerId) return;
-    const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
-    if (!gesture.frame && !dx && !dy) return;
-    const { edge, start } = gesture;
-    let { left, top, right, bottom } = start;
-    if (!edge) {
-      left = bounded(left + dx, dockSpace, innerWidth - start.width - margin);
-      top = bounded(top + dy, margin, innerHeight - start.height - margin);
-      right = left + start.width;
-      bottom = top + start.height;
-    } else {
-      if (edge.includes('w')) left = bounded(left + dx, dockSpace, right - minWidth);
-      if (edge.includes('n')) top = bounded(top + dy, margin, bottom - minHeight);
-      if (edge.includes('e')) right = bounded(right + dx, left + minWidth, innerWidth - margin);
-      if (edge.includes('s')) bottom = bounded(bottom + dy, Math.min(top + minHeight, innerHeight - margin), innerHeight - margin);
-    }
-    gesture.frame = { x: left, y: top, width: right - left, height: bottom - top };
-    placeTerminal(gesture.frame);
-  });
-  terminal.addEventListener('pointerup', function (e) {
-    if (!gesture || gesture.id !== e.pointerId) return;
-    if (gesture.frame) {
-      state.terminal = gesture.frame;
-      save();
-    }
-    gesture = null;
-  });
-  terminal.addEventListener('lostpointercapture', function (e) {
-    if (gesture && gesture.id === e.pointerId) {
+  function bindTerminal(shell) {
+    const { terminal, button, maxButton, monitor } = shell;
+    button.addEventListener('click', () => showTerminal(shell));
+    terminal.addEventListener('focusin', () => raiseTerminal(shell));
+    terminal.querySelector('.terminal-min').addEventListener('click', function () {
+      terminal.hidden = true;
+      const next = shells.findLast(s => !s.terminal.hidden);
+      if (next) showTerminal(next);
+      else {
+        syncTerminals();
+        button.focus();
+      }
+    });
+    maxButton.addEventListener('click', function () {
+      maximizeTerminal(!terminal.classList.contains('maximized'));
+      focusTerminal();
+    });
+    terminal.querySelector('.terminal-title').addEventListener('dblclick', function (e) {
+      if (!e.target.closest('button')) maxButton.click();
+    });
+    monitor.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'q' || (e.ctrlKey && e.key.toLowerCase() === 'c')) {
+        e.preventDefault();
+        closeTop(shell);
+      }
+    });
+
+    terminal.addEventListener('pointerdown', function (e) {
+      raiseTerminal(shell);
+      if (e.button !== 0 || !e.isPrimary || terminal.classList.contains('maximized')) return;
+      const handle = e.target.closest('.terminal-title, [data-edge]');
+      if (!handle || e.target.closest('button')) return;
+      e.preventDefault();
+      focusTerminal();
+      handle.setPointerCapture(e.pointerId);
+      gesture = { id: e.pointerId, edge: handle.dataset.edge, start: terminal.getBoundingClientRect(),
+                  x: e.clientX, y: e.clientY };
+    });
+    terminal.addEventListener('pointermove', function (e) {
+      if (!gesture || gesture.id !== e.pointerId) return;
+      const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+      if (!gesture.frame && !dx && !dy) return;
+      const { edge, start } = gesture;
+      let { left, top, right, bottom } = start;
+      if (!edge) {
+        left = bounded(left + dx, dockSpace, innerWidth - start.width - margin);
+        top = bounded(top + dy, margin, innerHeight - start.height - margin);
+        right = left + start.width;
+        bottom = top + start.height;
+      } else {
+        if (edge.includes('w')) left = bounded(left + dx, dockSpace, right - minWidth);
+        if (edge.includes('n')) top = bounded(top + dy, margin, bottom - minHeight);
+        if (edge.includes('e')) right = bounded(right + dx, left + minWidth, innerWidth - margin);
+        if (edge.includes('s')) bottom = bounded(bottom + dy, Math.min(top + minHeight, innerHeight - margin), innerHeight - margin);
+      }
+      gesture.frame = { x: left, y: top, width: right - left, height: bottom - top };
+      placeTerminal(terminal, gesture.frame);
+    });
+    terminal.addEventListener('pointerup', function (e) {
+      if (!gesture || gesture.id !== e.pointerId) return;
+      if (gesture.frame) {
+        shell.frame = gesture.frame;
+        if (shell.slot === 1) {
+          state.terminal = shell.frame;
+          save();
+        }
+      }
       gesture = null;
-      fitTerminal();
-    }
-  });
+    });
+    terminal.addEventListener('lostpointercapture', function (e) {
+      if (gesture && gesture.id === e.pointerId) {
+        gesture = null;
+        fitTerminal(shell);
+      }
+    });
+  }
 
   // Курсор всегда возвращается в строку. Гость щёлкает по узлу, по
   // переключателю, по кнопке панели — и после каждого такого действия фокус
@@ -2488,118 +2601,118 @@
   // у полей ввода.
   rig.addEventListener('click', function (e) {
     if (!rig.classList.contains('service') || rig.classList.contains('zoom')) return;
-    if (screenOpen() || terminal.hidden || e.target.closest('.timeline')) return;
+    if (screenOpen() || activeShell.terminal.hidden || e.target.closest('.timeline')) return;
     if (e.target.closest('button, input, textarea, a[href], [contenteditable], [data-edge]')) return;
-    if (log.contains(e.target) && !window.getSelection().isCollapsed) return;
-    promptInput.focus({ preventScroll: true });
-  });
-  const ghostTyped = document.querySelector('.ghost-typed');
-  const ghostRest = document.querySelector('.ghost-rest');
-  const ps1Cwd = document.getElementById('ps1-cwd');
-
-  function refreshPs1() {
-    if (ps1Cwd) ps1Cwd.textContent = cwd === '/home/cosmdandy' ? '~' : cwd;
-  }
-  refreshPs1();
-
-  // The hint is drawn by a mirror under the field: an <input> never has two
-  // colours. What was typed is transparent in the mirror — it is there only
-  // to take up the width, and what shows is the continuation in a muted
-  // tone.
-  function paintGhost() {
-    if (!ghostRest) return;
-    const text = promptInput.value;
-    const atEnd = promptInput.selectionStart === text.length;
-    const rest = atEnd ? ghostFor(text) : '';
-    ghostTyped.textContent = text;
-    ghostRest.textContent = rest;
-    ghostTyped.parentNode.style.transform = 'translateX(' + -promptInput.scrollLeft + 'px)';
-  }
-
-  function takeGhost() {
-    if (!ghostRest || !ghostRest.textContent) return false;
-    promptInput.value += ghostRest.textContent;
-    paintGhost();
-    return true;
-  }
-
-  document.getElementById('prompt-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    const raw = promptInput.value.trim();
-    if (raw && history[history.length - 1] !== raw) history.push(raw);
-    pos = history.length;
-    draft = '';
-    if (raw) exec(raw);
-    promptInput.value = '';
-    paintGhost();
+    if (!window.getSelection().isCollapsed && activeShell.terminal.contains(e.target)) return;
+    focusTerminal();
   });
 
-  promptInput.addEventListener('input', paintGhost);
-  promptInput.addEventListener('scroll', paintGhost);
+  function bindPrompt(shell) {
+    const { terminal, prompt: promptInput, ghost: ghostRest, history, log } = shell;
+    const ghostTyped = terminal.querySelector('.ghost-typed');
+    let pos = 0;
+    let draft = '';
 
-  promptInput.addEventListener('keydown', function (e) {
-    // We do not hang Ctrl+W: in a browser it closes the tab and cannot be
-    // cancelled.
-    if (e.ctrlKey && !e.altKey && !e.metaKey) {
-      const k = e.key.toLowerCase();
-      if (k === 'c') {
-        e.preventDefault();
-        line('^C', 'muted');
-        promptInput.value = ''; paintGhost();
+    // The hint is drawn by a mirror under the field: an <input> never has two
+    // colours. What was typed is transparent in the mirror — it is there only
+    // to take up the width, and what shows is the continuation in a muted
+    // tone.
+    function paintGhost() {
+      if (!ghostRest) return;
+      const text = promptInput.value;
+      const atEnd = promptInput.selectionStart === text.length;
+      const rest = atEnd ? ghostFor(text) : '';
+      ghostTyped.textContent = text;
+      ghostRest.textContent = rest;
+      ghostTyped.parentNode.style.transform = 'translateX(' + -promptInput.scrollLeft + 'px)';
+    }
+
+    function takeGhost() {
+      if (!ghostRest || !ghostRest.textContent) return false;
+      promptInput.value += ghostRest.textContent;
+      paintGhost();
+      return true;
+    }
+
+    terminal.querySelector('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const raw = promptInput.value.trim();
+      promptInput.value = '';
+      paintGhost();
+      if (raw) exec(raw, true);
+      pos = history.length;
+      draft = '';
+    });
+
+    promptInput.addEventListener('input', paintGhost);
+    promptInput.addEventListener('scroll', paintGhost);
+
+    promptInput.addEventListener('keydown', function (e) {
+      // We do not hang Ctrl+W: in a browser it closes the tab and cannot be
+      // cancelled.
+      if (e.ctrlKey && !e.altKey && !e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'c') {
+          e.preventDefault();
+          line('^C', 'muted');
+          promptInput.value = ''; paintGhost();
+          return;
+        }
+        if (k === 'l') { e.preventDefault(); log.innerHTML = ''; return; }
+        if (k === 'u') { e.preventDefault(); promptInput.value = ''; paintGhost(); return; }
+        if (k === 'a') { e.preventDefault(); promptInput.setSelectionRange(0, 0); paintGhost(); return; }
+        if (k === 'e') {
+          e.preventDefault();
+          const end = promptInput.value.length;
+          promptInput.setSelectionRange(end, end); paintGhost();
+          return;
+        }
+        if (k === 'k') {
+          e.preventDefault();
+          promptInput.value = promptInput.value.slice(0, promptInput.selectionStart);
+          paintGhost();
+          return;
+        }
+      }
+
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();               // otherwise focus leaves for the link below
+        if (takeGhost()) return;
+        const cand = complete(promptInput.value);
+        if (cand.length > 1) {
+          line(cand.join('  '), 'muted');
+        }
         return;
       }
-      if (k === 'l') { e.preventDefault(); log.innerHTML = ''; return; }
-      if (k === 'u') { e.preventDefault(); promptInput.value = ''; paintGhost(); return; }
-      if (k === 'a') { e.preventDefault(); promptInput.setSelectionRange(0, 0); paintGhost(); return; }
-      if (k === 'e') {
-        e.preventDefault();
-        const end = promptInput.value.length;
-        promptInput.setSelectionRange(end, end); paintGhost();
+
+      if (e.key === 'Escape') {
+        if (ghostRest && ghostRest.textContent) { e.preventDefault(); ghostRest.textContent = ''; }
         return;
       }
-      if (k === 'k') {
-        e.preventDefault();
-        promptInput.value = promptInput.value.slice(0, promptInput.selectionStart);
-        paintGhost();
+
+      if (e.key === 'ArrowRight' || e.key === 'End') {
+        if (promptInput.selectionStart === promptInput.value.length && takeGhost()) e.preventDefault();
         return;
       }
-    }
 
-    if (e.key === 'Tab' && !e.shiftKey) {
-      e.preventDefault();               // otherwise focus leaves for the link below
-      if (takeGhost()) return;
-      const cand = complete(promptInput.value);
-      if (cand.length > 1) {
-        line(cand.join('  '), 'muted');
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      if (!history.length) return;
+      e.preventDefault();                       // otherwise the caret jumps to line start
+      if (e.key === 'ArrowUp') {
+        if (pos === history.length) draft = promptInput.value;
+        pos = Math.max(0, pos - 1);
+      } else {
+        pos = Math.min(history.length, pos + 1);
       }
-      return;
-    }
+      promptInput.value = pos === history.length ? draft : history[pos];
+      paintGhost();
+      // caret to the end: otherwise it stays put and editing runs from the middle
+      const end = promptInput.value.length;
+      window.requestAnimationFrame(function () { promptInput.setSelectionRange(end, end); });
+    });
+  }
 
-    if (e.key === 'Escape') {
-      if (ghostRest && ghostRest.textContent) { e.preventDefault(); ghostRest.textContent = ''; }
-      return;
-    }
-
-    if (e.key === 'ArrowRight' || e.key === 'End') {
-      if (promptInput.selectionStart === promptInput.value.length && takeGhost()) e.preventDefault();
-      return;
-    }
-
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    if (!history.length) return;
-    e.preventDefault();                       // otherwise the caret jumps to line start
-    if (e.key === 'ArrowUp') {
-      if (pos === history.length) draft = promptInput.value;
-      pos = Math.max(0, pos - 1);
-    } else {
-      pos = Math.min(history.length, pos + 1);
-    }
-    promptInput.value = pos === history.length ? draft : history[pos];
-    paintGhost();
-    // caret to the end: otherwise it stays put and editing runs from the middle
-    const end = promptInput.value.length;
-    window.requestAnimationFrame(function () { promptInput.setSelectionRange(end, end); });
-  });
+  createTerminal(1, state.terminal);
 
   // A handle for tests. The terminal cannot be tested through the input
   // field: the chromium build in the container drops the renderer on any
@@ -2608,7 +2721,7 @@
     exec: function (s) { return exec(s); },
     complete: complete,
     ghost: ghostFor,
-    cwd: function () { return cwd; },
+    cwd: function () { return activeShell.cwd; },
     names: names,
   };
 
@@ -3476,8 +3589,6 @@
   // their own. This part starts no short shared names like resolve/splitArgs,
   // so as not to collide with whatever the neighbours define.
 
-  let fsCurCwd = '/home/cosmdandy';   // cwd snapshot — needed by complete(), which has no ctx
-  let fsCurNv = {};
   const fsBoot = Date.now();          // the host "came up" — uptime is counted from here
 
   function fsFile(reader, opts) {
@@ -3570,18 +3681,23 @@
     try { return memPlan(ctx.nv).gb; } catch (e) { return installedGb; }
   }
 
+  function fsMemory(ctx) {
+    const dimm = ctx.HW.dimm || {};
+    const present = Math.max(0, (dimm.slots || 0) - fsDimmsOut());
+    // Система видит не то, что вставлено, а то, что ей оставила прошивка:
+    // зеркало и резервный ранг забирают половину, и MemTotal падает вдвое —
+    // ровно там же, где падает Usable Memory на экране Main.
+    const gb = fsMemUsableGb(ctx, present * (dimm.size_gb || 0));
+    const totalKB = gb * 1024 * 1024;
+    const freeKB = Math.round(totalKB * 0.13);
+    const buffKB = Math.round(totalKB * 0.02);
+    const cacheKB = Math.round(totalKB * 0.22);
+    return { totalKB, freeKB, buffKB, cacheKB };
+  }
+
   function fsProcMeminfo(ctx) {
     return function () {
-      const dimm = ctx.HW.dimm || {};
-      const present = Math.max(0, (dimm.slots || 0) - fsDimmsOut());
-      // Система видит не то, что вставлено, а то, что ей оставила прошивка:
-      // зеркало и резервный ранг забирают половину, и MemTotal падает вдвое —
-      // ровно там же, где падает Usable Memory на экране Main.
-      const gb = fsMemUsableGb(ctx, present * (dimm.size_gb || 0));
-      const totalKB = gb * 1024 * 1024;
-      const freeKB = Math.round(totalKB * 0.13);
-      const buffKB = Math.round(totalKB * 0.02);
-      const cacheKB = Math.round(totalKB * 0.22);
+      const { totalKB, freeKB, buffKB, cacheKB } = fsMemory(ctx);
       function row(name, kb) { return { t: (name + ':').padEnd(16) + String(kb).padStart(12) + ' kB' }; }
       return [
         row('MemTotal', totalKB),
@@ -3600,14 +3716,19 @@
     };
   }
 
+  function fsLoad(ctx) {
+    const n = Math.max(1, fsTotalLogical(ctx));
+    const fans = fsFansOut();
+    const base = 0.15 + fans * 0.08;
+    return { averages: [base, base * 0.9, base * 0.75].map(v => v.toFixed(2)),
+             running: fans ? 2 : 1, total: n * 2, last: 1000 + n };
+  }
+
   function fsProcLoadavg(ctx) {
     return function () {
       if (!state.powered) return [{ t: '0.00 0.00 0.00 0/1 1' }];
-      const n = Math.max(1, fsTotalLogical(ctx));
-      const base = 0.15 + fsFansOut() * 0.08;
-      const running = 1 + (fsFansOut() > 0 ? 1 : 0);
-      return [{ t: base.toFixed(2) + ' ' + (base * 0.9).toFixed(2) + ' ' + (base * 0.75).toFixed(2)
-                   + ' ' + running + '/' + (n * 2) + ' ' + (1000 + n) }];
+      const { averages, running, total, last } = fsLoad(ctx);
+      return [{ t: averages.join(' ') + ' ' + running + '/' + total + ' ' + last }];
     };
   }
 
@@ -3833,7 +3954,7 @@
   // ── /var/log ─────────────────────────────────────────────────────────
   function fsVarMessages() {
     return function () {
-      const kids = log ? Array.from(log.children) : [];
+      const kids = Array.from(activeShell.log.children);
       if (!kids.length) return [{ t: 'messages: пусто · лог обнулили командой clear', c: 'muted' }];
       return kids.map(function (el, i) {
         const cls = el.className || '';
@@ -3846,7 +3967,7 @@
 
   function fsVarDmesg(ctx) {
     return function () {
-      const kids = log ? Array.from(log.children) : [];
+      const kids = Array.from(activeShell.log.children);
       // POST prints on its own, unasked: so its output is the tail of the
       // log after the last typed command ("$ …"), not the whole history at
       // once.
@@ -4009,23 +4130,13 @@
              c: isDir ? 'ok' : '' };
   }
 
-  // Every command takes a fresh snapshot of cwd/nv for complete(), which by
-  // contract has no ctx — and only then builds the tree and does its work.
-  function fsWithState(fn) {
-    return function (ctx) {
-      fsCurCwd = ctx.cwd;
-      fsCurNv = ctx.nv || {};
-      return fn(ctx);
-    };
-  }
-
   function fsPathComplete(argv, i) {
     const partial = argv[i] || '';
     const slash = partial.lastIndexOf('/');
     const dirPart = slash >= 0 ? partial.slice(0, slash + 1) : '';
     const namePart = slash >= 0 ? partial.slice(slash + 1) : partial;
-    const root = fsBuildRoot({ nv: fsCurNv, HW: HW });
-    const path = fsResolve(dirPart || '.', fsCurCwd);
+    const root = fsBuildRoot({ nv: nvBag(), HW: HW });
+    const path = fsResolve(dirPart || '.', activeShell.cwd);
     const node = fsLookup(root, path);
     if (!node || node.type !== 'dir') return [];
     return Object.keys(node.kids).filter(function (n) { return n.indexOf(namePart) === 0; })
@@ -4037,7 +4148,7 @@
     name: 'ls', group: 'ФАЙЛЫ', brief: 'содержимое каталога', usage: 'ls [-l] [-a] [путь]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const parsed = fsSplitArgs(ctx.args, {});
       const target = parsed.rest[0] || ctx.cwd;
@@ -4065,14 +4176,14 @@
           .concat(names.map(function (n) { return fsLsLine(n, pick(n)); }));
       }
       return [{ t: names.join('  ') }];
-    }),
+    },
   });
 
   cmd({
     name: 'cd', group: 'ФАЙЛЫ', brief: 'сменить каталог', usage: 'cd [путь]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const target = ctx.args[0] || '~';
       const path = fsResolve(target, ctx.cwd);
@@ -4080,20 +4191,19 @@
       if (!node) return [{ t: 'cd: ' + target + ': No such file or directory', c: 'err' }];
       if (node.type !== 'dir') return [{ t: 'cd: ' + target + ': Not a directory', c: 'err' }];
       ctx.setCwd(path);
-      fsCurCwd = path;
       return [];
-    }),
+    },
   });
 
   cmd({
     name: 'pwd', group: 'ФАЙЛЫ', brief: 'текущий каталог', usage: 'pwd', needs: 'power',
-    run: fsWithState(function (ctx) { return [{ t: ctx.cwd }]; }),
+    run: function (ctx) { return [{ t: ctx.cwd }]; },
   });
 
   cmd({
     name: 'cat', group: 'ФАЙЛЫ', brief: 'вывести файл', usage: 'cat <файл...>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       if (!ctx.args.length) return ctx.stdin || [];
       const root = fsBuildRoot(ctx);
       let out = [];
@@ -4104,14 +4214,14 @@
         out = out.concat(node.read());
       });
       return out;
-    }),
+    },
   });
 
   // head and tail are one and the same filter, only the end they take
   // differs: as pipeline filters they cut ctx.stdin, as file commands the
   // lines read out of the tree.
   function fsHeadTail(fromEnd) {
-    return fsWithState(function (ctx) {
+    return function (ctx) {
       const label = fromEnd ? 'tail' : 'head';
       const parsed = fsSplitArgs(ctx.args, { n: true });
       const n = parsed.flags.n ? Number(parsed.flags.n) : 10;
@@ -4127,7 +4237,7 @@
         lines = node.read();
       }
       return fromEnd ? lines.slice(-n) : lines.slice(0, n);
-    });
+    };
   }
   cmd({
     name: 'head', group: 'ФАЙЛЫ', brief: 'первые строки', usage: 'head [-n N] <файл>', needs: 'power',
@@ -4142,7 +4252,7 @@
     name: 'grep', group: 'ФАЙЛЫ', brief: 'фильтр по подстроке', usage: 'grep [-i] [-v] [-c] <шаблон> [файл]',
     needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, {});
       const pattern = parsed.rest[0];
       if (!pattern) return [{ t: 'grep: нужен шаблон', c: 'err' }];
@@ -4171,13 +4281,13 @@
       }
       const matched = lines.filter(function (l) { return parsed.flags.v ? !hit(l) : hit(l); });
       return parsed.flags.c ? [{ t: String(matched.length) }] : matched;
-    }),
+    },
   });
 
   cmd({
     name: 'wc', group: 'ФАЙЛЫ', brief: 'подсчёт строк', usage: 'wc -l [файл]', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, {});
       if (ctx.stdin) return [{ t: String(ctx.stdin.length).padStart(7) }];
       if (!parsed.rest.length) return [{ t: 'wc: нужен файл, если нет ввода по конвейеру', c: 'err' }];
@@ -4186,13 +4296,13 @@
       if (!node) return [{ t: 'wc: ' + parsed.rest[0] + ': No such file or directory', c: 'err' }];
       if (node.type === 'dir') return [{ t: 'wc: ' + parsed.rest[0] + ': Is a directory', c: 'err' }];
       return [{ t: String(node.read().length).padStart(7) + ' ' + parsed.rest[0] }];
-    }),
+    },
   });
 
   cmd({
     name: 'find', group: 'ФАЙЛЫ', brief: 'поиск по дереву', usage: 'find [путь] -name <шаблон>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const parsed = fsSplitArgs(ctx.args, { name: true });
       if (!parsed.flags.name) return [{ t: 'find: нужен -name <шаблон>', c: 'err' }];
       const start = parsed.rest[0] || ctx.cwd;
@@ -4220,18 +4330,18 @@
         }
       })(node, startPath);
       return out;
-    }),
+    },
   });
 
   cmd({
     name: 'echo', group: 'ФАЙЛЫ', brief: 'напечатать строку', usage: 'echo <текст>', needs: 'power',
-    run: fsWithState(function (ctx) { return [{ t: ctx.args.join(' ') }]; }),
+    run: function (ctx) { return [{ t: ctx.args.join(' ') }]; },
   });
 
   cmd({
     name: 'file', group: 'ФАЙЛЫ', brief: 'тип содержимого', usage: 'file <путь...>', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       if (!ctx.args.length) return [{ t: 'file: нужен путь', c: 'err' }];
       const root = fsBuildRoot(ctx);
       return ctx.args.map(function (a) {
@@ -4243,13 +4353,13 @@
         const lines = node.read();
         return lines.length ? { t: a + ': ASCII text' } : { t: a + ': empty' };
       });
-    }),
+    },
   });
 
   cmd({
     name: 'tree', group: 'ФАЙЛЫ', brief: 'дерево каталога', usage: 'tree [путь]', needs: 'power',
     complete: function (argv, i) { return fsPathComplete(argv, i); },
-    run: fsWithState(function (ctx) {
+    run: function (ctx) {
       const root = fsBuildRoot(ctx);
       const start = ctx.args[0] || ctx.cwd;
       const path = fsResolve(start, ctx.cwd);
@@ -4270,10 +4380,113 @@
       })(node, '');
       out.push({ t: '' }, { t: dirs + ' directories, ' + files + ' files', c: 'muted' });
       return out;
-    }),
+    },
   });
 
-  // ── Screen of the machine: POST → BIOS Setup → top ──────────────────────
+  const topProcesses = [
+    [843, 'postgres', 'postgres', 0.41, 24576],
+    [718, 'root', 'containerd', 0.24, 85236],
+    [927, 'www-data', 'nginx', 0.18, 18840],
+    [566, 'root', 'kworker/0:1', 0.09, 0],
+    [381, 'root', 'systemd-journal', 0.04, 34688],
+    [615, 'root', 'sshd', 0.02, 8128],
+    [1, 'root', 'systemd', 0.01, 12432],
+    [2, 'root', 'kthreadd', 0, 0],
+    [3, 'root', 'pool_workqueue_release', 0, 0],
+    [4, 'root', 'kworker/R-rcu_g', 0, 0],
+    [5, 'root', 'kworker/R-rcu_p', 0, 0],
+    [7, 'root', 'kworker/R-slub_', 0, 0],
+    [9, 'root', 'kworker/R-mm_pe', 0, 0],
+    [12, 'root', 'rcu_tasks_kthread', 0, 0],
+    [13, 'root', 'rcu_tasks_rude_kthread', 0, 0],
+    [14, 'root', 'rcu_tasks_trace_kthread', 0, 0],
+    [15, 'root', 'ksoftirqd/0', 0, 0],
+    [16, 'root', 'rcu_preempt', 0, 0],
+    [17, 'root', 'migration/0', 0, 0],
+  ];
+
+  function topSample() {
+    const ctx = { HW, nv: nvBag() };
+    const cpu = metric('cpu').v;
+    const mem = fsMemory(ctx);
+    const load = fsLoad(ctx);
+    const up = upSeconds();
+    const rows = topProcesses.map(([pid, user, name, share, res]) => ({
+      pid, user, name, res, cpu: cpu * share, seconds: up * share * 0.4, state: 'S',
+    }));
+    for (const shell of shells) {
+      const pid = load.last - 6 + shell.slot * 2;
+      rows.push({ pid: pid - 1, user: 'root', name: 'bash', res: 5184, cpu: 0, seconds: 0, state: 'S' });
+      if (!shell.monitor.hidden) {
+        rows.push({ pid, user: 'root', name: 'top', res: 4308, cpu: 0.5,
+                    seconds: (up - shell.topStart) * 0.005, state: 'R' });
+      }
+    }
+    rows.sort((a, b) => b.cpu - a.cpu || a.pid - b.pid);
+    return { cpu, mem, load, up, rows };
+  }
+
+  function renderTop(monitor, { cpu, mem, load, up, rows }) {
+    const width = monitor.clientWidth;
+    const narrow = width < 500;
+    const wide = width >= 735;
+    const pad = (v, length = 2) => String(v).padStart(length, '0');
+    const gb = kb => (kb / 1048576).toFixed(1);
+    const { totalKB, freeKB, buffKB, cacheKB } = mem;
+    const used = totalKB - freeKB - buffKB - cacheKB;
+    const clock = new Date().toTimeString().slice(0, 8);
+    const uptime = Math.floor(up / 3600) + ':' + pad(Math.floor(up / 60) % 60);
+    const users = shells.length + (shells.length === 1 ? ' user' : ' users');
+    const running = Math.max(load.running, rows.filter(p => p.state === 'R').length);
+    const tasks = Math.max(load.total, rows.length);
+    const [summary, header, list] = monitor.children;
+    summary.textContent = [
+      'top - ' + clock + ' up ' + uptime + (narrow ? ' load: ' : ', ' + users + ', load average: ') + load.averages.join(', '),
+      'Tasks: ' + tasks + ' total, ' + running + ' running, ' + (tasks - running) + ' sleeping' + (narrow ? '' : ', 0 stopped, 0 zombie'),
+      '%Cpu(s): ' + (cpu * 0.8).toFixed(1) + ' us, ' + (cpu * 0.2).toFixed(1) + ' sy, ' + (narrow ? '' : '0.0 ni, ') +
+        (100 - cpu).toFixed(1) + ' id' + (wide ? ', 0.0 wa, 0.0 hi, 0.0 si, 0.0 st' : ''),
+      'GiB Mem: ' + gb(totalKB) + ' total, ' + gb(freeKB) + ' free, ' + gb(used) + ' used' +
+        (narrow ? '' : ', ' + gb(buffKB + cacheKB) + ' buff/cache'),
+      'GiB Swap: 0.0 total, 0.0 free, 0.0 used' + (narrow ? '' : '. ' + gb(freeKB + cacheKB) + ' avail Mem'),
+    ].join('\n');
+    const field = (value, length) => String(value).padStart(length);
+    const columns = (pid, user, extra, state, cpu, memory, time, name) =>
+      field(pid, 5) + ' ' + user.padEnd(8) + (narrow ? '' : extra) + ' ' + state + ' ' +
+      field(cpu, 4) + ' ' + field(memory, 4) + ' ' + field(time, 8) + ' ' + name;
+    const extraHeader = wide ? ' PR NI   VIRT   RES   SHR' : ' PR NI   RES';
+    header.textContent = columns('PID', 'USER', extraHeader, 'S', '%CPU', '%MEM', 'TIME+', 'COMMAND');
+    list.textContent = rows.map(p => {
+      const ticks = Math.floor(p.seconds * 100);
+      const time = Math.floor(ticks / 6000) + ':' + pad(Math.floor(ticks / 100) % 60) + '.' + pad(ticks % 100);
+      const memory = totalKB ? p.res * 100 / totalKB : 0;
+      const extra = ' 20  0' + (wide ? field(p.res * 4, 7) + field(p.res, 6) + field(Math.floor(p.res / 4), 6) : field(p.res, 6));
+      const length = narrow ? 9 : wide ? 15 : 13;
+      const name = p.name.length > length ? p.name.slice(0, length - 1) + '+' : p.name;
+      return columns(p.pid, p.user, extra, p.state, p.cpu.toFixed(1), memory.toFixed(1), time, name);
+    }).join('\n');
+  }
+
+  function closeTop(shell) {
+    const focused = document.activeElement === shell.monitor;
+    shell.monitor.hidden = true;
+    shell.log.scrollTop = shell.log.scrollHeight;
+    if (focused) focusTerminal();
+  }
+
+  cmd({
+    name: 'top', group: 'СОСТОЯНИЕ', brief: 'Show live processes and system load', sink: true, needs: 'power',
+    help: ['Press q, Esc or Ctrl+C to return to the shell.'],
+    run: function () {
+      activeShell.topStart = upSeconds();
+      activeShell.monitor.hidden = false;
+      activeShell.monitor.scrollTop = 0;
+      tick();
+      focusTerminal();
+      return [];
+    },
+  });
+
+  // ── Screen of the machine: POST → BIOS Setup ──────────────────────
   // The screen is the service cover turned into a display: a panel the size of
   // the board that slides in from above. It used to be a <dialog> opened with
   // showModal(), which bought two things at once — the top layer and an inert
@@ -4287,7 +4500,7 @@
   // is the first line of defence; the second is the capture-phase keydown on
   // document below, which catches anything that still tries to get through.
   //
-  // Three modes share one piece of markup, the panes hide behind each other
+  // Two modes share one piece of markup, the panes hide behind each other
   // with the hidden attribute. Поверх любого из них поднимается накладка —
   // рамка подтверждения, меню загрузки, окно помощи, запрос пароля. Накладка
   // одна на всех, и разбирается по overlay.kind: заведи мы флаг на каждую, к
@@ -4309,9 +4522,6 @@
   const setupHelpEl = document.getElementById('crt-setup-help');
   const setupNoteEl = document.getElementById('crt-setup-note');
   const setupKeysEl = document.getElementById('crt-setup-keys');
-  const topPane = document.getElementById('crt-top');
-  const topHeadEl = document.getElementById('crt-top-head');
-  const topGridEl = document.getElementById('crt-top-grid');
   const overlayEl = document.getElementById('crt-overlay');
   const overlayTitleEl = document.getElementById('crt-overlay-title');
   const overlayBodyEl = document.getElementById('crt-overlay-body');
@@ -4350,7 +4560,6 @@
     crt.dataset.mode = mode;
     postPane.hidden = mode !== 'post';
     setupPane.hidden = mode !== 'setup';
-    topPane.hidden = mode !== 'top';
     crt.classList.add('on');
     crt.setAttribute('aria-hidden', 'false');
     // Пока экран поднят, подписей узлов нет: монитор занимает ровно то место,
@@ -4383,7 +4592,6 @@
     crtReturn?.focus({ preventScroll: true });
     crtReturn = null;
     dormancy();
-    closeTop();
   }
 
   // The screen takes focus, so it needs to be focusable — but only as a
@@ -4402,7 +4610,7 @@
     }
   });
 
-  // One handler for all three modes: the dispatcher looks at dataset.mode
+  // One handler for both modes: the dispatcher looks at dataset.mode
   // instead of breeding a listener per openXxx() — that way, on a switch from
   // post to setup inside one already open dialog, there is no guessing how
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
@@ -4413,7 +4621,6 @@
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
     else if (mode === 'setup') handleSetupKey(e);
-    else if (mode === 'top') handleTopKey(e);
   }, true);
 
   // F2 lives outside the self-test as well. On a real machine it is caught in
@@ -5953,116 +6160,6 @@
     return rows;
   }
 
-  // ── top ──────────────────────────────────────────────────────────────────
-  // Five metrics — the same ones that used to live in the gauges on the side;
-  // metric(key) is now computed once in parts/hw.js, and cpuState/dimmState/
-  // upSeconds for the header come from there too, so as not to start a second
-  // way of computing the same thing. The history is kept in a canvas rather
-  // than in hundreds of <div> bars: one repaint a second instead of shifting
-  // half a thousand DOM nodes in that same tick.
-  const TOP_KEYS = ['cpu', 'temp', 'net', 'iops', 'power'];
-  const TOP_LABELS = { cpu: 'CPU', temp: 'TEMP', net: 'NET', iops: 'IOPS', power: 'POWER' };
-  const topHistory = { cpu: [], temp: [], net: [], iops: [], power: [] };
-  let topTimer = null;
-
-  function buildTopGrid() {
-    topGridEl.innerHTML = '';
-    TOP_KEYS.forEach(function (k) {
-      const card = document.createElement('div');
-      card.className = 'crt-top-card';
-      const label = document.createElement('div');
-      label.className = 'crt-top-label';
-      label.textContent = TOP_LABELS[k];
-      const value = document.createElement('div');
-      value.className = 'crt-top-value';
-      value.id = 'crt-top-v-' + k;
-      value.textContent = '—';
-      const canvas = document.createElement('canvas');
-      canvas.className = 'crt-top-spark';
-      canvas.id = 'crt-top-c-' + k;
-      canvas.width = 240;
-      canvas.height = 48;
-      card.appendChild(label);
-      card.appendChild(value);
-      card.appendChild(canvas);
-      topGridEl.appendChild(card);
-    });
-  }
-
-  function drawSpark(canvas, hist) {
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width, h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-    if (hist.length < 2) return;
-    const max = Math.max.apply(null, hist) || 1;
-    ctx.beginPath();
-    hist.forEach(function (v, i) {
-      const x = (i / (hist.length - 1)) * w;
-      const y = h - Math.min(1, v / max) * (h - 2) - 1;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = '#2aa198';   // the same solarized cyan as --cyan on .rig
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  function topHeadline() {
-    const now = new Date();
-    const pad = function (n) { return String(n).padStart(2, '0'); };
-    const upSec = state.powered ? upSeconds() : 0;
-    const upH = Math.floor(upSec / 3600), upM = Math.floor((upSec % 3600) / 60);
-    const cpu = cpuState(nv);
-    const cpuLoad = metric('cpu').v / 100;
-    const load = (cpuLoad * cpu.sockets * (cpu.smt ? 2 : 1)).toFixed(2);
-    const running = Math.max(1, Math.round(cpuLoad * 8));
-    const dimm = dimmState();
-    const mem = memPlan();
-    const memUsedGiB = Math.round(mem.gb * (0.12 + cpuLoad * 0.35));
-    return [
-      'top - ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds())
-        + '   up ' + upH + 'h ' + upM + 'm   load average: ' + load + ', ' + load + ', ' + load,
-      'Tasks: ' + cpu.threads + ' total, ' + running + ' running, ' + Math.max(0, cpu.threads - running) + ' sleeping',
-      'Mem: ' + memUsedGiB + ' / ' + mem.gb + ' GiB   ' + cpu.sockets + '/' + HW.cpu.n + ' sockets   '
-        + dimm.in + '/' + dimm.total + ' dimms',
-    ].join('\n');
-  }
-
-  function renderTop() {
-    topHeadEl.textContent = topHeadline();
-    TOP_KEYS.forEach(function (k) {
-      const m = metric(k);
-      const hist = topHistory[k];
-      hist.push(m.v);
-      if (hist.length > 120) hist.shift();
-      const valueEl = document.getElementById('crt-top-v-' + k);
-      if (valueEl) {
-        valueEl.textContent = m.text;
-        valueEl.classList.toggle('warn', !!m.warn);
-      }
-      drawSpark(document.getElementById('crt-top-c-' + k), hist);
-    });
-  }
-
-  function openTop() {
-    buildTopGrid();
-    openCrt('top');
-    renderTop();
-    if (topTimer) window.clearInterval(topTimer);
-    topTimer = window.setInterval(renderTop, 1000);   // exactly once a second, not rAF
-  }
-
-  function closeTop() {
-    if (topTimer) { window.clearInterval(topTimer); topTimer = null; }
-  }
-
-  function handleTopKey(e) {
-    if (e.key === 'q' || e.key === 'Q' || e.key === 'Escape' || (e.ctrlKey && (e.key === 'c' || e.key === 'C'))) {
-      e.preventDefault();
-      closeCrt();
-    }
-  }
-
   // ── Terminal commands ─────────────────────────────────────────────────
   cmd({
     name: 'bios', group: 'ПРОШИВКА', brief: 'открыть BIOS Setup', usage: 'bios [dump]',
@@ -6072,11 +6169,6 @@
       requestSetup();
       return [];
     },
-  });
-
-  cmd({
-    name: 'top', group: 'СОСТОЯНИЕ', brief: 'нагрузка машины', sink: true, needs: 'power',
-    run: function () { openTop(); return []; },
   });
 
   cmd({
