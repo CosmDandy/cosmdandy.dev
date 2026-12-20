@@ -394,7 +394,7 @@ check('both supplies out kill the machine',
       dead.rig.includes('blackout') && !/\bon\b/.test(dead.rig), dead.rig);
 check('nothing is lit on a dead machine',
       dead.hb === '0' && dead.anim === 'none' && dead.pwr === '0', JSON.stringify(dead));
-check('the console dies with the machine', dead.side.includes('grayscale'), JSON.stringify(dead));
+check('the console dies with the machine', dead.side.includes('grayscale') && await page.locator('.terminal-new').isDisabled(), JSON.stringify(dead));
 check('the power failure is in the log', (await logText()).includes('ac lost'), 'log');
 check('the event log keeps it', (await run('sel')).includes('power lost'), await run('sel'));
 await click('.psu[data-psu="2"]');
@@ -1262,7 +1262,13 @@ check('a new terminal restores the previous window and takes focus',
       await focused6('#prompt-2') && JSON.stringify(await box6(term)) === JSON.stringify(resized6) &&
       (await p6.evaluate(() => window.__rig.cwd())) === '/home/cosmdandy', 'term');
 await command6('cd /sys');
-await command6('term');
+await p6.locator('#prompt-2').fill('pending input');
+const logBeforePlus = await p6.locator('#log-2').textContent();
+await p6.locator('#terminal-2').getByRole('button', { name: 'New terminal' }).click();
+check('the plus opens a focused terminal without touching the previous shell',
+      await focused6('#prompt-3') && await p6.locator('#prompt-2').inputValue() === 'pending input' &&
+      await p6.locator('#log-2').textContent() === logBeforePlus, 'new terminal');
+check('all plus buttons are disabled at the limit', await p6.locator('.terminal-new:disabled').count() === 3, 'limit');
 await command6('term');
 const slots6 = await p6.locator('.dock-terminal').evaluateAll(buttons => buttons.map(el => el.getAttribute('aria-label')));
 check('three numbered dock buttons and no fourth shell', slots6.join(',') === 'Terminal 1,Terminal 2,Terminal 3' &&
@@ -1291,7 +1297,8 @@ await p6.keyboard.press('q');
 await command6('exit');
 check('exit closes only the active terminal', await focused6('#prompt') && await p6.locator('#terminal-2').count() === 0 &&
       await p6.locator('.dock-terminal').count() === 2 && await rigHas('service'), 'exit');
-await command6('term');
+check('closing a shell enables both remaining plus buttons', await p6.locator('.terminal-new:enabled').count() === 2, 'exit');
+await term.getByRole('button', { name: 'New terminal' }).click();
 check('a freed slot opens a clean shell', await focused6('#prompt-2') && await p6.locator('#log-2').innerText() === '' &&
       await p6.evaluate(() => window.__rig.cwd() === '/home/cosmdandy'), 'reuse');
 await command6('exit');

@@ -284,6 +284,7 @@
   }
 
   // ── The input field ────────────────────────────────────────────────────
+  const terminalSlots = [1, 2, 3];
   const shells = [];
   const terminalTemplate = document.getElementById('terminal');
   const launcherTemplate = document.getElementById('dock-terminal');
@@ -336,6 +337,7 @@
       terminal.setAttribute('aria-label', label);
       terminal.querySelector('.con-spec').textContent = (multiple ? label + ' · ' : '') + specLine.textContent;
       terminal.querySelector('.con-rev').textContent = revision;
+      terminal.querySelector('.terminal-new').disabled = mainsDown || shells.length === terminalSlots.length;
       terminal.style.setProperty('--stack', 12 + i);
       terminal.classList.toggle('active', current);
       button.setAttribute('aria-label', label);
@@ -368,7 +370,7 @@
   }
 
   function openTerminal() {
-    const slot = [1, 2, 3].find(n => !shells.some(s => s.slot === n));
+    const slot = terminalSlots.find(n => !shells.some(s => s.slot === n));
     if (!slot) return [{ t: 'term: limit of 3 terminals reached', c: 'warn' }];
     maximizeTerminal(false);
     const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = activeShell.terminal;
@@ -445,6 +447,7 @@
     const { terminal, button, maxButton, monitor } = shell;
     button.addEventListener('click', () => showTerminal(shell));
     terminal.addEventListener('focusin', () => raiseTerminal(shell));
+    terminal.querySelector('.terminal-new').addEventListener('click', openTerminal);
     terminal.querySelector('.terminal-min').addEventListener('click', function () {
       terminal.hidden = true;
       const next = shells.findLast(s => !s.terminal.hidden);

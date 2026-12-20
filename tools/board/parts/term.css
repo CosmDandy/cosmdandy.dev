@@ -142,6 +142,8 @@
 .rig-side.maximized [data-edge] { display: none; }
 .terminal-title { cursor: grab; touch-action: none; }
 .terminal-title:active { cursor: grabbing; }
+.terminal-title .terminal-new:enabled { color: var(--accent); }
+.terminal-title .terminal-new:disabled { opacity: 0.35; cursor: default; background: none; }
 .maximized .terminal-title { cursor: default; }
 .terminal-title > svg { flex: none; margin-right: 5px; color: var(--accent); stroke-width: 2.2; }
 .con-spec { flex: 1; font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

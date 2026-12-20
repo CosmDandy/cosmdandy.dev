@@ -714,6 +714,7 @@
     // Консоль — это SOL к BMC, а BMC питается от той же дежурки. Обесточили
     // машину — набирать команды стало некуда и некому.
     for (const shell of shells) shell.prompt.disabled = down;
+    syncTerminals();
     if (down) {
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
@@ -832,7 +833,7 @@
     sfx('click');
     serviceTools.inert = !on || screenOpen();
     if (on && !rig.classList.contains('zoom')) startTerminals();
-    line(on ? 'service mode engaged · type term to open another terminal · help for commands' : 'service mode released',
+    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
     if (on) return;
     gesture = null;
