@@ -83,15 +83,7 @@ async function enterService() {
   await click('#lid-remove');
   await page.waitForTimeout(400);
   await click('#svc-switch');
-  // initTimeline() в base.js асинхронный (фетчит history/index.json) и по
-  // концу сам снимает hidden с ленты ревизий — а та стоит в той же CSS grid,
-  // что и схема (base.css: .timeline { grid-area: 2/1/3/2 }). Пока лента ещё
-  // hidden, сетка отдаёт схеме больше места, и вся геометрия чуть крупнее,
-  // чем станет через мгновение. Поймали это по факту: точка отсчёта, снятая
-  // до того, как лента успела появиться, была снята с другого масштаба, чем
-  // всё, что мерилось после, — и по всей схеме разом.
-  await page.waitForFunction(() => document.getElementById('timeline')?.hidden === false,
-    null, { timeout: 3000 }).catch(() => {});
+  await page.locator('#rig.service .service-dock').waitFor();
   await page.waitForTimeout(400);
 }
 

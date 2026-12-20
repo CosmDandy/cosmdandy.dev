@@ -141,9 +141,9 @@
     <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="style.css?v=2b298cae">
-    <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=31af8b1a" id="rig-style">
-    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=1a310828" id="rig-script">
-    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=c53e2edc" crossorigin id="rig-art">
+    <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=4e74c16e" id="rig-style">
+    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=bd6d6975" id="rig-script">
+    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=54aa27b3" crossorigin id="rig-art">
 
     <script type="application/ld+json">
     {
@@ -644,41 +644,70 @@
             </div>
         </div>
         </div>
-<!-- The revision strip: the board is built by code, so it has a history and
-     one can walk back through it. The versions live in separate files and load
-     on demand — keeping them all in the page would mean three megabytes. -->
-<div class="timeline" id="timeline" hidden>
-  <button type="button" class="tl-btn" id="tl-prev" aria-label="Предыдущая ревизия">&lsaquo;</button>
-  <input type="range" class="tl-range" id="tl-range" min="0" max="0" value="0"
-         aria-label="Ревизия платы" />
-  <button type="button" class="tl-btn" id="tl-next" aria-label="Следующая ревизия">&rsaquo;</button>
-  <a class="tl-meta" id="tl-meta" href="#" target="_blank" rel="noopener">
-    <span class="tl-rev" id="tl-rev">—</span>
-    <span class="tl-subject" id="tl-subject">история платы</span>
-  </a>
-</div>
+        </div>
 
-        <!--
-            The right column: the service-mode console. Screens are wide and
-            short on height, so everything goes to the side rather than under
-            the machine, and the stage keeps the full height of the window.
-        -->
-        <div class="rig-side">
-        <div class="panel">
-            <!-- The machine's model lives in the heading, not in the log: the log is for events. -->
-            <h2>
-                <span class="con-name">console</span>
-                <span class="con-spec">CD93-FS1 · 1U</span>
-                <span class="con-up">up <span id="uptime">--:--</span></span>
-            </h2>
-            <div class="console-log" id="log"></div>
-            <form class="prompt" id="prompt-form" autocomplete="off">
-                <span class="ps1">cosmdandy@cd93:<span id="ps1-cwd">~</span>$</span>
-                <span class="prompt-field"><span class="ghost" aria-hidden="true"><i class="ghost-typed"></i><i class="ghost-rest"></i></span><input id="prompt" type="text" spellcheck="false" aria-label="Команда"
-                       placeholder="help — список команд">
-            </span></form>
-        </div>
-        </div>
+        <div class="service-tools">
+            <div class="service-dock" role="group" aria-label="Service tools">
+                <button type="button" id="dock-terminal" aria-label="Terminal" aria-controls="terminal" aria-expanded="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+                </button>
+                <button type="button" id="dock-history" aria-label="Board history" aria-controls="timeline" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3.6 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg>
+                </button>
+                <button type="button" id="dock-diagnostics" aria-label="Diagnostics" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+                </button>
+                <button type="button" id="dock-layers" aria-label="Board layers" aria-expanded="false" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+                </button>
+                <button type="button" id="dock-exit" aria-label="Exit service mode">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5M8 12h12"/></svg>
+                </button>
+            </div>
+
+            <section class="timeline" id="timeline" aria-label="Board history" hidden>
+                <header>
+                    <h2>Board history</h2>
+                    <button type="button" id="revision-live" disabled>Live</button>
+                    <button type="button" id="history-close" aria-label="Close history">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+                    </button>
+                </header>
+                <div id="revision-status" role="status"></div>
+                <div id="revision-list"></div>
+                <a id="revision-link" target="_blank" rel="noopener" hidden></a>
+            </section>
+
+            <section class="rig-side" id="terminal" aria-label="Terminal">
+                <header class="terminal-title">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
+                    <span class="con-spec">CD93-FS1 · 1U</span>
+                    <span class="con-up">up <span id="uptime">--:--</span></span>
+                    <button type="button" id="terminal-min" aria-label="Minimize terminal" title="Minimize">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14"/></svg>
+                    </button>
+                    <button type="button" id="terminal-max" aria-label="Maximize terminal" title="Maximize">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
+                    </button>
+                </header>
+                <div class="console-log" id="log" role="log" aria-label="Console output"></div>
+                <form class="prompt" id="prompt-form" autocomplete="off">
+                    <span class="ps1">cosmdandy@cd93:<span id="ps1-cwd">~</span>$</span>
+                    <span class="prompt-field">
+                        <span class="ghost" aria-hidden="true"><i class="ghost-typed"></i><i class="ghost-rest"></i></span>
+                        <input id="prompt" type="text" spellcheck="false" aria-label="Command" placeholder="help">
+                    </span>
+                </form>
+                <span data-edge="n"></span>
+                <span data-edge="s"></span>
+                <span data-edge="e"></span>
+                <span data-edge="w"></span>
+                <span data-edge="ne"></span>
+                <span data-edge="nw"></span>
+                <span data-edge="se"></span>
+                <span data-edge="sw"></span>
+            </section>
         </div>
 
     </section>
@@ -966,7 +995,7 @@
          the same run as the schematic. The console reads it instead of
          remembering numbers of its own. -->
     <!-- SPEC:BEGIN -->
-<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":169,"sha":"8EC2FA0"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
+<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":164,"sha":"F286850"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"life":100},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
 <!-- SPEC:END -->
 
     <script>
@@ -1156,6 +1185,7 @@
             body.appendChild(колонка('поверх всего', [сетка, спор, видно]));
             box.appendChild(body);
             document.body.appendChild(box);
+            document.getElementById('dock-layers').hidden = false;
         }
 
         // Отметка о сборке. Три стенда с виду неотличимы, и это регулярно

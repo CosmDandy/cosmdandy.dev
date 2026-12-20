@@ -79,8 +79,7 @@
      специфичностью — спор решил бы порядок, и консоль осталась бы яркой. */
   .rig.blackout .rig-side {
     filter: grayscale(0.85);
-    opacity: 0.42 !important;
-    pointer-events: none;
+    opacity: 0.55 !important;
   }
 
   /* Оранжевый лепесток. Его нажимают большим пальцем, и он уходит внутрь, к
