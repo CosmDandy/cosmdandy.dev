@@ -61,7 +61,13 @@ DIMM = {
 FILLER_BAYS = (4, BAY_N - 2, BAY_N - 1)
 BAYS = tuple(
     {'bay': i, 'filler': True} if i in FILLER_BAYS else
-    {'bay': i, 'model': 'INTEL OPTANE P5800X', 'kind': 'Optane', 'tb': 1.6, 'life': 100}
+    {'bay': i, 'model': 'INTEL OPTANE P5800X', 'kind': 'Optane', 'tb': 1.6, **{
+        0: dict(serial='PHAL2131008G1P6CGN', life=96, power_on_hours=23841, unsafe_shutdowns=5),
+        1: dict(serial='PHAL2131009K1P6CGN', life=94, power_on_hours=23838, unsafe_shutdowns=6),
+        2: dict(serial='PHAL2242013C1P6CGN', life=97, power_on_hours=21904, unsafe_shutdowns=3),
+        3: dict(serial='PHAL2242017M1P6CGN', life=95, power_on_hours=21897, unsafe_shutdowns=4),
+        5: dict(serial='PHAL3062004D1P6CGN', life=99, power_on_hours=1986, unsafe_shutdowns=0),
+    }[i]}
     for i in range(BAY_N))
 
 # Лопастей столько же, сколько рисует rotor.py, и число это в паспорте не для

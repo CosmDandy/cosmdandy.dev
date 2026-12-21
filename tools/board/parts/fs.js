@@ -291,9 +291,9 @@
       'zero': fsFile(function () { return []; }, { mode: 'crw-rw-rw-' }),
       'console': fsFile(function () { return []; }, { mode: 'crw--w----' }),
     };
-    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b, idx) {
+    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + idx + 'n1'] = fsFile(function () {
+      kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
     });
@@ -437,6 +437,17 @@
           { t: 'DevOps engineer. This box is a browser prop for the homepage —' },
           { t: 'the paperwork on it (fru, dmidecode-style output) is real.' }, { t: '' },
           { t: 'See links.txt for where to actually find me.' },
+          { t: 'See rma.txt for the filler in bay 4.' },
+        ];
+      }, opts),
+      'rma.txt': fsFile(function () {
+        return [
+          { t: 'CD93-FS1 / Optane P5800X / RMA closed' },
+          { t: rma.opened + '  Bay 4: returned ' + rma.retired + ' (media errors).' },
+          { t: 'Fitted a filler for airflow while the drive was away.' },
+          { t: rma.closed + '  Bay 5: installed replacement ' + rma.replacement + '.' },
+          { t: 'Used the spare slot to test on a different connector.' },
+          { t: 'Self-test passed. Left the filler in bay 4.' },
         ];
       }, opts),
       'links.txt': fsFile(function () {
