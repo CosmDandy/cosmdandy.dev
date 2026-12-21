@@ -148,9 +148,9 @@
   function fsLoad(ctx) {
     const n = Math.max(1, fsTotalLogical(ctx));
     const fans = fsFansOut();
-    const base = 0.15 + fans * 0.08;
+    const base = 0.15 + fans * 0.08 + thermal.workers;
     return { averages: [base, base * 0.9, base * 0.75].map(v => v.toFixed(2)),
-             running: fans ? 2 : 1, total: n * 2, last: 1000 + n };
+             running: (fans ? 2 : 1) + thermal.workers, total: n * 2 + thermal.workers, last: 1000 + n };
   }
 
   function fsProcLoadavg(ctx) {
@@ -216,6 +216,7 @@
       kids[d.dir] = fsDir({
         name: fsFile(function () { return [{ t: d.name }]; }),
         temp1_input: fsFile(function () {
+          if (state.powered && d.name === 'k10temp') return [{ t: String(Math.round(metric('temp').v * 1000)) }];
           const v = state.powered ? d.base + fo * d.per : Math.round(d.base * 0.4);
           return [{ t: String(v) }];
         }),

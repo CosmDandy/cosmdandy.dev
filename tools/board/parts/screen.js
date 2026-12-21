@@ -358,6 +358,7 @@
     // период считается из паспорта, и заводить под него четыре правила в
     // стилях значило бы переписывать их при каждой правке оборотов.
     rig.style.setProperty('--spin', fanSpin().toFixed(3) + 's');
+    if (HW.fan) rig.style.setProperty('--spin-max', (SPIN_NOM * HW.fan.rpm_nom / HW.fan.rpm_max).toFixed(3) + 's');
     // Ниже номинала крыльчатка перестаёт сливаться в диск — лопасти видно.
     // Класс остался прежним: на него уже смотрят правила размытия.
     rig.classList.toggle('nv-eff', fanTargetRpm() < (HW.fan ? HW.fan.rpm_nom : 0));

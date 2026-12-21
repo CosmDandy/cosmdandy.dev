@@ -438,7 +438,7 @@
     if (!blade) return nom;
     const d = parseFloat(getComputedStyle(blade).animationDuration);
     if (!isFinite(d) || d <= 0) return nom;
-    return nom * (SPIN_NOM / d);
+    return nom * (SPIN_NOM / d) * fanRate;
   }
 
   function bladePass() {
