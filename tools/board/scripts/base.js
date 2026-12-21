@@ -513,7 +513,11 @@
       }
       next = liveBoard.cloneNode(false);
       next.innerHTML = markup;
-      next.setAttribute('viewBox', v.viewBox);
+      const frame = next.firstElementChild;
+      if (frame.localName === 'rect') {
+        const box = next.viewBox.baseVal;
+        box.x = frame.x.baseVal.value + (frame.width.baseVal.value - box.width) / 2;
+      }
       next.setAttribute('inert', '');
     }
     board.replaceWith(next);

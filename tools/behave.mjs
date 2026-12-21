@@ -1471,6 +1471,22 @@ check('both lid controls still work after browsing history', lidThere && lidBack
       `туда=${lidThere} обратно=${lidBack}`);
 await tap6('#svc-switch');
 await p6.locator('#dock-history').click();
+const historyLayout = () => p6.evaluate(() => {
+  const title = document.querySelector('.rig-id h2').getBoundingClientRect();
+  const board = document.getElementById('board');
+  const frame = board.querySelector('rect[x="4"][y="4"][height="855"][rx="14"]');
+  const center = frame ? frame.x.baseVal.value + frame.width.baseVal.value / 2 : 657;
+  const point = new DOMPoint(center, 431.5).matrixTransform(board.getScreenCTM());
+  return [title.x, title.y, board.clientHeight, point.x / point.w - innerWidth / 2, point.y / point.w];
+});
+const liveLayout = await historyLayout();
+for (const viewBox of new Set(revisions.slice(0, -1).map(v => v.viewBox))) {
+  await slide(revisions.findIndex(v => v.viewBox === viewBox));
+  const layout = await historyLayout();
+  check('history keeps the heading fixed and the chassis centered: ' + viewBox,
+        Math.abs(layout[3]) < 1 && layout.every((n, i) => Math.abs(n - liveLayout[i]) < 1),
+        JSON.stringify({ liveLayout, layout }));
+}
 await slide(0);
 await tap6('#zoom-btn');
 await p6.locator('#rig.zoom:not(.zooming) #board').waitFor();
