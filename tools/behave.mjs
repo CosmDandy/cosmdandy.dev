@@ -1543,11 +1543,13 @@ check('the whole tag enlarges from the exposed corner without motion',
       JSON.stringify({ enlargedBox, plateBox }));
 const [contactDownload] = await Promise.all([field.waitForEvent('download'), enlargedTag.locator('a[download]').click()]);
 const vcard = await readFile(await contactDownload.path(), 'utf8');
-check('download has one website and a labeled Telegram messenger',
+check('download uses vCard 3.0 with CRLF line endings',
+      vcard.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\n') && vcard.endsWith('\r\nEND:VCARD\r\n') &&
+      !/[\r\n]/.test(vcard.replaceAll('\r\n', '')), vcard);
+check('download has one website and a Telegram messenger',
       contactDownload.suggestedFilename() === 'cosmdandy.vcf' &&
       vcard.match(/^URL.*$/gm)?.join() === 'URL:https://cosmdandy.dev/' &&
-      vcard.includes('item1.IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy') &&
-      vcard.includes('item1.X-ABLabel:Telegram'), vcard);
+      vcard.split('\r\n').includes('IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy'), vcard);
 await field.keyboard.press('Escape');
 check('closing the vCard preserves SERVICE and the open tag', await field.locator('#rig.service.tag-open').count() === 1 &&
       !await enlargedTag.count() && await field.locator('#scan-contact:focus').count() === 1, 'contact-card');

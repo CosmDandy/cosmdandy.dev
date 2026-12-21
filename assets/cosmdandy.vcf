@@ -6,6 +6,5 @@ TITLE:DevOps Engineer
 ORG:CodeKVT
 EMAIL:i@cosmdandy.dev
 URL:https://cosmdandy.dev/
-item1.IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy
-item1.X-ABLabel:Telegram
+IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy
 END:VCARD
