@@ -22,7 +22,7 @@
     const action = id.startsWith('j29')
       ? state.powered ? 'Power off to move jumper' : 'Select pins, then power on'
       : id === 'sw3-1' ? 'Power off · confirmation required' : 'Click to switch';
-    placeHint(message || label + ' · ' + action, x, y);
+    placeHint({ text: message || label + ' · ' + action }, x, y);
   }
 
   function selectBios(backup) {

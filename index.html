@@ -142,7 +142,7 @@
     <link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="style.css?v=2b298cae">
     <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=6dab0ec5" id="rig-style">
-    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=d8513821" id="rig-script">
+    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=636dae0d" id="rig-script">
     <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=9267c0df" crossorigin id="rig-art">
 
     <script type="application/ld+json">
@@ -742,11 +742,22 @@
 
         // Место у курсора одно, а сказать в нём можно разное: под ссылкой — адрес,
         // в лупе — чем приближают. Поэтому размещение отделено от содержания.
-        function placeHint(html, x, y) {
+        function placeHint(parts, x, y) {
           if (!linkHint) return;
-          if (html !== hintContent) {
-            linkHint.innerHTML = html;
-            hintContent = html;
+          if (!hintContent || parts.text !== hintContent.text || parts.key !== hintContent.key ||
+              parts.scheme !== hintContent.scheme || parts.host !== hintContent.host) {
+            linkHint.replaceChildren();
+            for (const [type, value] of Object.entries(parts)) {
+              if (type === 'text') {
+                linkHint.append(value);
+                continue;
+              }
+              const span = document.createElement('span');
+              span.className = 'lh-' + type;
+              span.textContent = value;
+              linkHint.appendChild(span);
+            }
+            hintContent = parts;
           }
           linkHint.classList.add('on');
           // Keep the hint inside the window: near the right edge it would run off
@@ -760,9 +771,8 @@
         function showLinkHint(href, x, y) {
           const m = /^(https?:\/\/|mailto:)([^/]*)(.*)$/.exec(href) || [];
           placeHint(m.length
-            ? '<span class="lh-scheme">' + m[1] + '</span>'
-              + '<span class="lh-host">' + m[2] + '</span>' + trimTail(m[3])
-            : trimTail(href), x, y);
+            ? { scheme: m[1], host: m[2], text: trimTail(m[3]) }
+            : { text: trimTail(href) }, x, y);
         }
 
         function hideLinkHint() {
@@ -1085,7 +1095,8 @@
             caption.textContent = 'слои платы';
             head.appendChild(caption);
             try {
-                if (localStorage.getItem('dev-layers') === 'folded') {
+                var saved = localStorage.getItem('dev-layers');
+                if (saved === 'folded' || (!saved && raw.includes('env=cloudflare'))) {
                     box.classList.add('folded');
                 }
             } catch (err) { /* приватный режим: просто не помним */ }

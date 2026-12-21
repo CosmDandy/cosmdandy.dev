@@ -175,9 +175,8 @@
       const box = e.target.closest('rect[data-id]');
       if (!box) { hideLinkHint(); return; }
       const group = box.closest('.bnd');
-      placeHint('<span class="lh-scheme">' + box.dataset.id + '</span>'
-        + '<span class="lh-host">' + (group ? group.dataset.title : '') + '</span>'
-        + ' · ' + (box.dataset.by || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.id, host: group ? group.dataset.title : '',
+                  text: ' · ' + (box.dataset.by || '?') }, e.clientX, e.clientY);
     });
     boundsLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -191,9 +190,8 @@
       if (!rig.classList.contains('overlap')) { hideLinkHint(); return; }
       const box = e.target.closest('rect[data-pair]');
       if (!box) { hideLinkHint(); return; }
-      placeHint('<span class="lh-scheme">' + box.dataset.pair + '</span>'
-        + '<span class="lh-host">наслоение</span>'
-        + ' · ' + (box.dataset.by || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.pair, host: 'наслоение', text: ' · ' + (box.dataset.by || '?') },
+                e.clientX, e.clientY);
     });
     overlapLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -347,9 +345,8 @@
       if (!rig.classList.contains('clash')) { hideLinkHint(); return; }
       const box = e.target.closest('rect[data-clash]');
       if (!box) { hideLinkHint(); return; }
-      placeHint('<span class="lh-scheme">' + box.dataset.clash + '</span>'
-        + '<span class="lh-host">накрыто</span>'
-        + ' · ' + (box.dataset.what || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.clash, host: 'накрыто', text: ' · ' + (box.dataset.what || '?') },
+                e.clientX, e.clientY);
     });
     clashLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -1123,9 +1120,8 @@
   // вокруг слова shift в подсказке загорается, и щелчок начинает работать.
   function zoomHint() {
     const last = zoomStep === ZOOM_STEPS.length - 1;
-    return '<span class="lh-key">shift</span> + клик — '
-      + (last ? 'к общему виду' : 'приблизить')
-      + ' <span class="lh-scheme">· ×' + ZOOM_STEPS[zoomStep] + '</span>';
+    return { key: 'shift', text: ' + клик — ' + (last ? 'к общему виду' : 'приблизить') + ' ',
+             scheme: '· ×' + ZOOM_STEPS[zoomStep] };
   }
 
   function armZoom(on) {

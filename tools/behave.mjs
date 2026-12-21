@@ -1519,6 +1519,11 @@ const fieldCmd = s => field.evaluate(c => window.__rig.exec(c).map(r => r.t).joi
 const choices = s => field.evaluate(c => window.__rig.complete(c), s);
 const pressPart = s => field.locator(s).first().dispatchEvent('click');
 const sw = id => field.locator(id).getAttribute('aria-pressed');
+const hint = field.locator('#link-hint');
+await field.evaluate(() => placeHint({ scheme: '<host>', text: ' · SW3 <reset>' }, 100, 100));
+check('hint labels stay text, including angle brackets', await hint.textContent() === '<host> · SW3 <reset>' &&
+      await hint.locator('.lh-scheme').textContent() === '<host>' && !await hint.locator('host, reset').count(), await hint.innerHTML());
+await field.evaluate(() => hideLinkHint());
 const tag = field.locator('#service-tag');
 await tag.press('Enter');
 const label = await field.locator('#service-tag-card').textContent();
