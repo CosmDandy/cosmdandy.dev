@@ -96,7 +96,7 @@
 
   function audio() {
     if (!ac) {
-      ac = new (window.AudioContext || window.webkitAudioContext)();
+      ac = window.rigAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
       bus = ac.createGain();
       bus.gain.value = 0.5;
       bus.connect(ac.destination);

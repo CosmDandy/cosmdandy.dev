@@ -55,8 +55,37 @@
   const pending = [];
   const duration = 8000;
   toast.style.setProperty('--badge-duration', duration + 'ms');
+  async function jingle(badge) {
+    if (document.hidden) return;
+    const ac = window.rigAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state !== 'running') await ac.resume();
+    if (pending[0] !== badge || document.hidden) return;
+    const notes = badge.complete
+      ? [523, 659, 784, 1047, 988, 784, 1175, 1319, 1568]
+      : [523, 659, 784, 1047];
+    const start = ac.currentTime + (badge.id === 'cycle' && wide.matches ? .5 : .08);
+    notes.forEach((hz, i) => {
+      const at = start + i * .105;
+      const end = at + (i === notes.length - 1 ? .32 : .095);
+      const osc = ac.createOscillator();
+      const env = ac.createGain();
+      osc.type = 'square';
+      osc.frequency.value = hz;
+      env.gain.setValueAtTime(0, at);
+      env.gain.linearRampToValueAtTime(.026, at + .004);
+      env.gain.linearRampToValueAtTime(.018, at + .035);
+      env.gain.exponentialRampToValueAtTime(.0001, end);
+      osc.connect(env).connect(ac.destination);
+      osc.start(at);
+      osc.stop(end);
+    });
+  }
   function announce() {
-    const id = pending[0];
+    jingle(pending[0]).catch(() => {});
+    requestAnimationFrame(showBadge);
+  }
+  function showBadge() {
+    const { id } = pending[0];
     const label = document.createElement('strong');
     label.textContent = 'Achievement unlocked!';
     const card = document.createElement('div');
@@ -103,8 +132,8 @@
       dialog.querySelector('p').textContent = 'Session only · storage unavailable';
     }
     update();
-    pending.push(id);
-    if (pending.length === 1) requestAnimationFrame(announce);
+    pending.push({ id, complete: earned.size === ids.length });
+    if (pending.length === 1) announce();
   };
   read();
   scores.hidden = false;
