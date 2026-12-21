@@ -340,8 +340,8 @@
   // letter in the text: swap the board for one with another network card and
   // the boot order labels have to move along with it, not diverge from what
   // rear_io shows.
-  function pxeSpeed() {
-    const m = /([\d.]+)\s*G/.exec(HW.ports.sfp || '');
+  function pxeSpeed(ports = HW.ports.sfp) {
+    const m = /([\d.]+)\s*G/.exec(ports || '');
     return m ? m[1] + 'G' : '10G';
   }
   const BOOT_POST_LABEL = { nvme: 'nvme0', pxe: 'pxe' + pxeSpeed().toLowerCase(), bmc: 'bmc' };
@@ -399,7 +399,7 @@
     selAdd('System restored after AC loss (' + mode + ')', 'ok');
     // Задержка не для красоты: живая машина ждёт, пока дежурка устоится, и
     // только потом отпускает питание на хост.
-    wait(700, function () { powerOn(); });
+    schedulePowerOn(700);
   }
 
   // ── Пароль включения ─────────────────────────────────────────────────────

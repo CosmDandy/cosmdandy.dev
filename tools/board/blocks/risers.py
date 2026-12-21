@@ -131,7 +131,7 @@ def render(cv):
                 ports.append(sfp(X_IO + 20, py, w=48, h=22))
                 ports.append(f'<g class="port-locator" data-iface="sfp{p}" pointer-events="none">'
                              + sfp_leds(p, py, False)
-                             + f'<rect x="{X_IO+2}" y="{py-2}" width="82" height="26" rx="3" fill="none"/></g>')
+                             + f'<rect class="port-outline" x="{X_IO+2}" y="{py-2}" width="82" height="26" rx="3" fill="none"/></g>')
             # Подписи о том, что это за карта, здесь больше нет. Она входила в
             # ту же группу, что и сама карта, и уезжала вместе с ней: вынимаешь
             # райзер — надпись едет вверх и повисает над платой, объясняя

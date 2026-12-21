@@ -251,7 +251,7 @@
         operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
       });
     });
-    if (!fsRiserPulled('1')) {
+    if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
@@ -294,6 +294,7 @@
     };
     (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
       kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
@@ -371,7 +372,7 @@
             { t: '    address ' + (fw.ip || '0.0.0.0') }, { t: '    netmask 255.255.255.0' },
             { t: '' }, { t: 'auto eth1' }, { t: 'iface eth1 inet manual' },
           ];
-          if (!fsRiserPulled('1')) {
+          if (sfpAvailable()) {
             lines.push({ t: '' }, { t: 'auto sfp0' }, { t: 'iface sfp0 inet manual' },
                         { t: '' }, { t: 'auto sfp1' }, { t: 'iface sfp1 inet manual' });
           }

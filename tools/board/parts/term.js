@@ -441,7 +441,15 @@
   }
 
   function fitTerminal(shell) {
-    if (!shell.terminal.hidden) placeTerminal(shell.terminal, terminalBounds(shell));
+    if (shell.terminal.hidden) return;
+    const frame = terminalBounds(shell);
+    for (const port of locators.keys()) {
+      const { left, right, top, bottom } = port.getBoundingClientRect();
+      if (frame.x >= right || frame.x + frame.width <= left || frame.y >= bottom || frame.y + frame.height <= top) continue;
+      frame.width = Math.min(frame.width, left - dockSpace - margin);
+      frame.x = left - frame.width - margin;
+    }
+    placeTerminal(shell.terminal, frame);
   }
 
   function maximizeTerminal(on) {
@@ -602,7 +610,7 @@
         stopStress(shell, 'completed in ' + seconds + 's');
         tick();
       }, seconds * 1000);
-      shell.stress = { workers, timer, row, start: upSeconds(), end: performance.now() + seconds * 1000 };
+      shell.stress = { workers, timer, row, share: 0, cpuSeconds: 0, end: performance.now() + seconds * 1000 };
       shell.prompt.readOnly = true;
       shell.prompt.placeholder = 'Ctrl+C to stop';
       tick();

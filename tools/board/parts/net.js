@@ -1,3 +1,7 @@
+  function sfpAvailable() {
+    return nvBag().above4g !== 'Disabled' && !fsRiserPulled('1');
+  }
+
   function netNames() {
     return Object.keys(fsNetEntries({ HW: HW }));
   }
@@ -32,7 +36,7 @@
     return [
       'Identifier                 : 0x03 (SFP)',
       'Connector                  : 0x07 (LC)',
-      'Transceiver type           : 10G Ethernet: 10GBASE-SR',
+      'Transceiver type           : ' + pxeSpeed() + ' Ethernet: ' + pxeSpeed() + 'BASE-SR',
       'BR, Nominal                : 10300 MBd',
       'Laser wavelength           : 850 nm',
       'Length (OM3)               : 300 m',
@@ -55,12 +59,13 @@
   function locatePort(name, seconds) {
     const port = chassis.querySelector('[data-iface="' + name + '"]');
     if (!port) return [{ t: 'ethtool: port unavailable', c: 'err' }];
-    if (locators.has(name)) locators.get(name)();
+    locators.get(port)?.();
     function stop() {
       clearTimeout(timer);
       observer.disconnect();
       port.classList.remove('locating');
-      locators.delete(name);
+      locators.delete(port);
+      shells.forEach(fitTerminal);
     }
     const observer = new MutationObserver(function () {
       if (!state.powered || !netNames().includes(name)) stop();
@@ -69,8 +74,10 @@
     const riser = port.closest('.riser');
     if (riser) observer.observe(riser, { attributeFilter: ['class'] });
     const timer = setTimeout(stop, seconds * 1000);
-    locators.set(name, stop);
+    locators.set(port, stop);
     port.classList.add('locating');
+    maximizeTerminal(false);
+    shells.forEach(fitTerminal);
     return [{ t: 'Identifying ' + name + ' for ' + seconds + ' seconds', c: 'ok' }];
   }
 

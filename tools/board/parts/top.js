@@ -32,9 +32,8 @@
       const pid = load.last - 6 + shell.slot * 2;
       rows.push({ pid: pid - 1, user: 'root', name: 'bash', res: 5184, cpu: 0, seconds: 0, state: 'S' });
       if (shell.stress) {
-        const share = thermal.load * shell.stress.workers / thermal.workers;
-        rows.push({ pid, user: 'root', name: 'stress-ng', res: 3640, cpu: cpu * share,
-                    seconds: (up - shell.stress.start) * share, state: 'R' });
+        rows.push({ pid, user: 'root', name: 'stress-ng', res: 3640, cpu: cpu * shell.stress.share,
+                    seconds: shell.stress.cpuSeconds, state: 'R' });
       } else if (!shell.monitor.hidden) {
         rows.push({ pid, user: 'root', name: 'top', res: 4308, cpu: 0.5,
                     seconds: (up - shell.topStart) * 0.005, state: 'R' });

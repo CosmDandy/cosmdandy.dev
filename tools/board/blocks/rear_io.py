@@ -384,7 +384,7 @@ def render(cv):
                 f'{rj45(X_IO+17, y+6, JACK_W)}'
                 + ('' if aux else f'<g class="port-locator" data-iface="eth{k}" pointer-events="none">')
                 + rj_leds(seed, X_IO + 17, y + 6, salt, aux=aux)
-                + ('' if aux else f'<rect x="{X_IO+2}" y="{y+2}" width="82" height="{JACK_H-4}" '
+                + ('' if aux else f'<rect class="port-outline" x="{X_IO+2}" y="{y+2}" width="82" height="{JACK_H-4}" '
                    'rx="3" fill="none"/></g>'))
 
     cv.add(f'''<g class="pick" data-unit="eth">

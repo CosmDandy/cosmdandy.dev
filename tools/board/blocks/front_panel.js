@@ -3,12 +3,23 @@
   // and pressing it does nothing; standby — ready to be switched on; on —
   // running.
   function setPower(mode) {
+    if (mode === 'standby') {
+      clearTimeout(pendingPower);
+      clearTimeout(pendingPost);
+    }
     rig.classList.remove('init', 'standby', 'on');
     rig.classList.add(mode);
   }
 
-  let pendingPost;
+  let pendingPost, pendingPower;
+  function schedulePowerOn(delay) {
+    clearTimeout(pendingPower);
+    pendingPower = wait(delay, powerOn);
+  }
+
   function powerOn() {
+    clearTimeout(pendingPower);
+    if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
     // сборки: включать нечем, пока не вставлен хотя бы один блок питания.
     if (rig.classList.contains('blackout')) {
@@ -35,9 +46,13 @@
     wait(90, function () {
       if (!state.powered) return;
       rig.classList.add('net');
-      line('nic · link up ' + (fsRiserPulled('1') ? '1G' : pxeSpeed()), 'ok');
+      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
     });
-    wait(220, function () { rig.classList.add('bmc'); line('BMC 2.14 · heartbeat', 'ok'); });
+    wait(220, function () {
+      if (!state.powered || rig.classList.contains('bmc-reset')) return;
+      rig.classList.add('bmc');
+      line('BMC ' + HW.fw.bmc + ' · heartbeat', 'ok');
+    });
     // Экран поднимется через секунду, и подписи ждут его с этой самой минуты:
     // иначе они успевали проступить в промежутке между концом сборки и
     // самотестом — и тут же прятались под приехавшим экраном.
@@ -60,7 +75,6 @@
   }
 
   function powerOff() {
-    clearTimeout(pendingPost);
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');

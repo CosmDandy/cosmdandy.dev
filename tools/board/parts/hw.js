@@ -20,9 +20,15 @@
     for (const shell of shells) {
       if (!shell.stress) continue;
       if (!on || !threads) stopStress(shell, 'system unavailable');
-      else thermal.workers += shell.stress.workers;
+      else {
+        shell.stress.cpuSeconds += shell.stress.share * dt;
+        thermal.workers += shell.stress.workers;
+      }
     }
     thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    for (const { stress } of shells) {
+      if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
+    }
     if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
       thermal.heat = thermal.fan = 0;
     }
@@ -459,7 +465,7 @@
       if (arg === 'cycle') {
         if (!state.powered) { powerOn(); return []; }
         powerOff();
-        wait(1000, function () { powerOn(); });
+        schedulePowerOn(1000);
         return [];
       }
       return [{ t: 'power on|off|cycle', c: 'warn' }];
@@ -471,7 +477,7 @@
     needs: 'power',
     run: function () {
       powerOff();
-      wait(1200, function () { powerOn(); });
+      schedulePowerOn(1200);
       return [{ t: 'graceful shutdown …', c: 'muted' }];
     },
   });
