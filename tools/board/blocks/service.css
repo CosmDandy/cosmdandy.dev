@@ -1,3 +1,25 @@
+  .rig.service.lid-off:not(.archive, .assembly) .service-control { pointer-events: auto; cursor: pointer; }
+  .service-control:focus-visible { outline: 1px solid var(--cyan); }
+  .service-control:hover .hit, .boot-row[aria-pressed="true"] .hit {
+    fill: #2aa198; fill-opacity: 0.18; stroke: #2aa198; stroke-width: 0.8;
+  }
+  .dip[aria-pressed="true"] .dip-slider { transform: translateY(-4.6px); }
+  #j29[aria-pressed="true"] .jumper-cap { transform: translateX(10px); stroke: #e6ad40; }
+  .rig.bmc-reset:not(.init) .led-hb { animation: none; fill-opacity: 0.05; }
+  .backup-bios {
+    box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; border: 0; padding: 1rem; background: #081216; color: #eee8d5;
+    font: 0.9rem ui-monospace, monospace;
+  }
+  .backup-bios[open] { display: flex; flex-direction: column; }
+  .backup-bios header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
+  .backup-bios strong { color: #e6ad40; }
+  .backup-bios button {
+    margin-left: auto; font: inherit; color: #eee8d5; background: #103c40;
+    border: 1px solid #2aa198; border-radius: 0.3rem; padding: 0.65rem; cursor: pointer;
+  }
+  .backup-bios img { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
+  .backup-bios img:not([src]) { visibility: hidden; }
   .svc-switch { cursor: pointer; }
   .svc-knob { transition: transform var(--spring), fill var(--fade), stroke var(--fade); transform-box: fill-box; }
   .rig.service .svc-knob { transform: translateX(52px); fill: rgba(181,137,0,0.35); stroke: rgba(181,137,0,0.7); }

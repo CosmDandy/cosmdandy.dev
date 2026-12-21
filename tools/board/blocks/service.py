@@ -25,11 +25,12 @@ from board.spec import FIRMWARE
 GOLD = "#cea83a"
 
 
-def dip_switch(x, y, n=4, on=(1, 3)):
+def dip_switch(x, y, bank, labels, on=()):
     """A block of DIP switches: amber body, white sliders in their slots.
 
     on — numbers of the switches in the ON position, counting from one.
     """
+    n = 4
     pitch, sw_w, sw_h = 8, 5, 14
     pad_x, pad_y, label_h = 5, 4, 7
     body_w = pad_x * 2 + n * pitch - (pitch - sw_w)
@@ -45,15 +46,20 @@ def dip_switch(x, y, n=4, on=(1, 3)):
     for i in range(n):
         cx = x + pad_x + i * pitch
         sy = y + label_h + pad_y
+        pos = i + 1
+        if i < len(labels):
+            parts.append(f'<g class="service-control dip" id="{bank}-{pos}" role="button" tabindex="-1" '
+                         f'aria-label="{bank.upper()}.{pos} · {labels[i]}" aria-pressed="{str(pos in on).lower()}">')
         parts.append(f'<rect x="{cx}" y="{sy}" width="{sw_w}" height="{sw_h}" rx="1.5" '
                      f'fill="#1b2429" stroke="rgba(147,161,161,0.30)" stroke-width="0.7"/>')
-        is_on = (i + 1) in on
         slider_h = sw_h * 0.46
-        slider_y = sy + (1.5 if is_on else sw_h - slider_h - 1.5)
-        parts.append(f'<rect x="{cx+1}" y="{slider_y:.1f}" width="{sw_w-2}" height="{slider_h:.1f}" rx="1" '
+        slider_y = sy + sw_h - slider_h - 1.5
+        parts.append(f'<rect class="dip-slider" x="{cx+1}" y="{slider_y:.1f}" width="{sw_w-2}" height="{slider_h:.1f}" rx="1" '
                      f'fill="#e8e3d5" stroke="#8d979a" stroke-width="0.6"/>')
-        parts.append(mono(cx + sw_w / 2, y + body_h - 1, str(i + 1), 4.5, op=0.4))
-    return f'<g class="decor dip-switch">{"".join(parts)}</g>'
+        parts.append(mono(cx + sw_w / 2, y + body_h + 5, str(pos), 5, op=0.75))
+        if i < len(labels):
+            parts.append(hit(cx - 1.5, y, pitch, body_h + 3) + '</g>')
+    return f'<g class="dip-switch">{"".join(parts)}</g>'
 from board.lamps import lamp
 from board.metal import idc_header, pad, relief
 
@@ -125,15 +131,13 @@ def jumper(x, y, pins=3, on=(1, 2), pitch=7):
            f'stroke="rgba(147,161,161,0.34)" stroke-width="1"/>']
     for k in range(pins):
         px = x + 4 + k * pitch
-        if k + 1 in on:
-            continue
         out.append(f'<rect x="{px-1.6:.1f}" y="{y+2.6}" width="3.2" height="5.8" rx="0.5" '
                    f'fill="{GOLD}" fill-opacity="0.72"/>')
     if on:
         cx = x + 4 + (min(on) - 1) * pitch
-        out.append(f'<rect x="{cx-3:.1f}" y="{y+1.4}" width="{(len(on)-1)*pitch+6:.1f}" '
+        out.append(f'<rect class="jumper-cap" x="{cx-3:.1f}" y="{y+1.4}" width="{(len(on)-1)*pitch+6:.1f}" '
                    f'height="{h-2.8}" rx="1" fill="#0a0e11" '
-                   f'stroke="rgba(147,161,161,0.42)" stroke-width="0.8"/>')
+                   f'stroke="#93a1a1" stroke-width="0.8"/>')
     out.append(''.join(pad(x + 2 + k * pitch, y + h - 1.6, 4, 3.2, 0.4) for k in range(pins)))
     out.append(relief(x, y, w, h, 1))
     return ''.join(out)
@@ -302,12 +306,26 @@ def render(cv):
     unit(microsd_slot(X_SVC + 84, 288), X_SVC + 84, 288, 66, 22, "J14")
     svc.append(silk_boxed(X_SVC + 117, 324, "microSD", 7))
     # Switches and the jumper legend: what one goes under the cover for
-    unit(dip_switch(X_SVC + 10, 396, 4, on=(1, 3)), X_SVC + 10, 396, 37, 25)
+    unit(dip_switch(X_SVC + 10, 396, 'sw3', ['Clear CMOS', 'Reset BMC', 'Allow AC power recovery'], on=(3,)),
+         X_SVC + 10, 396, 37, 29)
     svc.append(silk_boxed(X_SVC + 29, 436, "SW3", 6))
-    unit(dip_switch(X_SVC + 66, 396, 4, on=(2,)), X_SVC + 66, 396, 37, 25)
+    unit(dip_switch(X_SVC + 66, 396, 'sw4', ['SPI write protect', 'Disable ME watchdog']),
+         X_SVC + 66, 396, 37, 29)
     svc.append(silk_boxed(X_SVC + 85, 436, "SW4", 6))
+    jx = X_SVC + 111
+    svc.append(f'<g class="service-control" id="j29" role="button" tabindex="-1" '
+               f'aria-label="J29 · Backup BIOS" aria-pressed="false">'
+               + jumper(jx, 405, pitch=10)
+               + ''.join(mono(jx + 4 + k * 10, 424, str(k + 1), 5, op=0.75) for k in range(3))
+               + silk_boxed(jx + 14, 436, 'J29', 6)
+               + hit(jx - 5, 396, 38, 45) + '</g>')
+    cv.busy(jx - 5, 396, 38, 45)
     svc.append(jumper_table(X_SVC + 6, 466, "J29 BIOS BOOT FROM",
                             [("1-2", "PRIMARY BIOS", True), ("2-3", "BACKUP BIOS")]))
+    for i, label in enumerate(('Primary', 'Backup')):
+        svc.append(f'<g class="service-control boot-row" id="j29-{label.lower()}" role="button" '
+                   f'aria-label="J29 · {i+1}–{i+2} {label} BIOS" aria-pressed="{str(not i).lower()}">'
+                   + hit(X_SVC + 6, 488 + i * 24, 130, 24) + '</g>')
     cv.busy(X_SVC + 6, 466, 150, 80)
 
     # ── Отладочные гребёнки ───────────────────────────────────────────────
@@ -366,7 +384,7 @@ def render(cv):
     # назначение каждого положения и звёздочка у исходного.
     for k, text in enumerate((
             "SW3  1 CLR CMOS · 2 BMC RST · 3 PWR ON * · 4 —",
-            "SW4  1 SPI WP * · 2 ME DIS · 3 — · 4 —")):
+            "SW4  1 SPI WP · 2 ME DIS · 3 — · 4 —")):
         svc.append(mono(X_SVC + 18, 448 + k * 10, text, 4.6, anchor="start", op=0.42))
     cv.busy(X_SVC + 16, 440, 138, 24, kind=SILK)
     cv.add('<g class="decor">' + ''.join(svc) + '</g>')
