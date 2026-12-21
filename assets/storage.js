@@ -125,7 +125,7 @@
   const progressText = () => `Bay ${data.job.id} · ${percent()}% recovered` +
     (!running() || count() < 3 ? ' · paused' : '');
   L.on('tick', ({ host, dt }) => {
-    if (!host.running) {
+    if (!host.running || !running()) {
       if (data.job?.online) {
         data.job.online = false;
         save();

@@ -262,6 +262,7 @@
     cooling = e.state === 'throttled' && e.loaded;
   });
   L.on('tick', e => { if (!e.host.running || !e.host.load) cooling = false; });
+  L.on('load', e => { if (!e.on) cooling = false; });
   L.on('power', () => { cooling = false; });
   read();
   scores.hidden = false;

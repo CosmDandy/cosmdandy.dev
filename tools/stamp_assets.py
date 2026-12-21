@@ -41,7 +41,20 @@ HERE = Path(__file__).resolve().parent.parent
 # Что версионируем и на каких страницах. Пути относительные — такими они и
 # стоят в разметке, и такими же ищутся на диске рядом со страницей.
 ARTWORK = "assets/rig.txt"
-ASSETS = ("style.css", "server.css", "server.js", ARTWORK, "assets/field.js", "assets/pocket.js")
+ASSETS = ("style.css", "server.css", "server.js", ARTWORK, "assets/field.js", "assets/pocket.js",
+          "assets/lab.css",
+          "assets/hardware.css",
+          "assets/network.css",
+          "assets/journal.css",
+          "assets/discoveries.css",
+          "assets/achievements.css",
+          "assets/lab.js",
+          "assets/hardware.js",
+          "assets/network.js",
+          "assets/storage.js",
+          "assets/journal.js",
+          "assets/discoveries.js",
+          "assets/cases.js")
 
 PAGES = ("index.html", "404.html", "tg/index.html")
 

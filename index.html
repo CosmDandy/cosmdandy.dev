@@ -141,9 +141,15 @@
     <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="style.css?v=6b934a9c">
+    <link rel="stylesheet" href="assets/lab.css?v=8b3f54ce">
+    <link rel="stylesheet" href="assets/hardware.css?v=c93c616a">
+    <link rel="stylesheet" href="assets/network.css?v=7cc379b5">
+    <link rel="stylesheet" href="assets/journal.css?v=f2f591a5">
+    <link rel="stylesheet" href="assets/discoveries.css?v=a60811e9">
+    <link rel="stylesheet" href="assets/achievements.css?v=be544db7">
     <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=d401dd17" id="rig-style">
-    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=3c4846bb" id="rig-script">
-    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=d3ae71cd" crossorigin id="rig-art">
+    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=c60ceca4" id="rig-script">
+    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=11b252cc" crossorigin id="rig-art">
 
     <script type="application/ld+json">
     {
@@ -677,6 +683,9 @@
                 <button type="button" class="dock-terminal" id="dock-terminal" aria-label="Terminal" aria-controls="terminal" aria-expanded="true">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
                 </button>
+                <button type="button" id="dock-lab" aria-label="Server lab" title="Server lab" aria-haspopup="dialog" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
+                </button>
                 <button type="button" id="dock-history" aria-label="Board history" aria-controls="timeline" aria-expanded="false">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3.6 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg>
                 </button>
@@ -743,6 +752,12 @@
 
     </section>
 
+    <dialog id="lab" aria-labelledby="lab-title">
+        <header><h2 id="lab-title">Server lab<small>CD93 · local simulation</small></h2><button aria-label="Close server lab">×</button></header>
+        <nav aria-label="Service panels"></nav>
+        <section tabindex="0"></section>
+        <output>Changes stay in this browser.</output>
+    </dialog>
     <dialog id="awards" aria-labelledby="award-heading">
         <header>
             <button type="button" aria-label="Close achievements">×</button>
@@ -754,6 +769,8 @@
     </dialog>
     <div id="earned" role="status" popover="manual"></div>
     <footer class="meta">
+        <button id="lab-launch" aria-haspopup="dialog" hidden>Server lab</button>
+        <span class="meta-sep">·</span>
         <button id="scores" aria-haspopup="dialog" hidden></button>
         <span class="meta-sep">·</span>
         <a href="https://github.com/CosmDandy/cosmdandy.dev" target="_blank" rel="noopener">source</a>
@@ -1048,9 +1065,16 @@
          the same run as the schematic. The console reads it instead of
          remembering numbers of its own. -->
     <!-- SPEC:BEGIN -->
-<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":172,"sha":"8A5ABAC"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131008G1P6CGN","life":96,"power_on_hours":23841,"unsafe_shutdowns":5},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131009K1P6CGN","life":94,"power_on_hours":23838,"unsafe_shutdowns":6},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242013C1P6CGN","life":97,"power_on_hours":21904,"unsafe_shutdowns":3},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242017M1P6CGN","life":95,"power_on_hours":21897,"unsafe_shutdowns":4},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL3062004D1P6CGN","life":99,"power_on_hours":1986,"unsafe_shutdowns":0},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
+<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":182,"sha":"5DF7B79"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131008G1P6CGN","life":96,"power_on_hours":23841,"unsafe_shutdowns":5},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131009K1P6CGN","life":94,"power_on_hours":23838,"unsafe_shutdowns":6},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242013C1P6CGN","life":97,"power_on_hours":21904,"unsafe_shutdowns":3},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242017M1P6CGN","life":95,"power_on_hours":21897,"unsafe_shutdowns":4},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL3062004D1P6CGN","life":99,"power_on_hours":1986,"unsafe_shutdowns":0},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
 <!-- SPEC:END -->
-    <script defer src="assets/field.js?v=f83dd697" data-pocket="assets/pocket.js?v=3d5a866e"></script>
+    <script defer src="assets/lab.js?v=2478ced1"></script>
+    <script defer src="assets/hardware.js?v=0ac0ecc3"></script>
+    <script defer src="assets/network.js?v=a6d80494"></script>
+    <script defer src="assets/storage.js?v=7f67feb5"></script>
+    <script defer src="assets/journal.js?v=0ef415c7"></script>
+    <script defer src="assets/discoveries.js?v=dc1f86b5"></script>
+    <script defer src="assets/cases.js?v=06509bea"></script>
+    <script defer src="assets/field.js?v=cd0ed213" data-pocket="assets/pocket.js?v=117e48fc"></script>
 
     <script>
         (function () {
@@ -1098,8 +1122,10 @@
                 initLayers();
             }
 
-            wide.addEventListener('change', start);
-            start();
+            document.addEventListener('DOMContentLoaded', () => {
+                wide.addEventListener('change', start);
+                start();
+            });
         })();
 
         // ── Панель слоёв ─────────────────────────────────────────────

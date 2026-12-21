@@ -149,6 +149,7 @@
     const row = line(card);
     action(row, h.lid ? 'Close lid' : 'Open lid', () => L.part('lid', 0));
     for (const n of ids(psu.n)) toggle(row, h, 'psu', n + 1, `PSU ${n + 1}`);
+    for (const { slot } of L.hw.riser) toggle(row, h, 'riser', slot, 'Riser ' + slot, !h.lid || h.powered);
     card.append(L.el('p', 'Fan modules · amber = removed'));
     const fans = line(card, 'host-grid');
     for (const n of ids(fan.n)) toggle(fans, h, 'fan', n, String(n), !h.lid);

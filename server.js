@@ -24,6 +24,8 @@
   // console and the board cannot drift apart. Everything else is derived from
   // the DOM (what is in place right now) and from NVRAM (how it is
   // configured). There must be no literals in the commands.
+  const L = window.lab;
+  let labLoad = false, desktopActive = false;
   let HW = {};
   try { HW = JSON.parse(document.getElementById('rig-spec').textContent); } catch (e) {}
 
@@ -1428,7 +1430,7 @@
     pendingPower = wait(delay, powerOn);
   }
 
-  function powerOn() {
+  function powerOn(reason = 'button') {
     clearTimeout(pendingPower);
     if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
@@ -1450,6 +1452,9 @@
     state.bootAt = Date.now();
     save();
     setPower('on');
+    L.emit('power', { on: true, reason, message: 'Power on · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы пошли. Загудит машина, только если на неё сейчас смотрят, —
     // решает это humCheck, здесь мы лишь сообщаем, что питание изменилось.
     humCheck();
@@ -1458,8 +1463,10 @@
     // does the host start.
     wait(90, function () {
       if (!state.powered) return;
+      const port = L.net.pxePort();
+      if (!port) return line('nic · no carrier', 'warn');
       rig.classList.add('net');
-      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
+      line('nic · link up ' + pxeSpeed(port.startsWith('sfp') ? HW.ports.sfp : HW.ports.eth), 'ok');
     });
     wait(220, function () {
       if (!state.powered || rig.classList.contains('bmc-reset')) return;
@@ -1487,13 +1494,20 @@
     tick();
   }
 
-  function powerOff() {
+  function powerOff(reason = 'button') {
+    if (!state.powered) return;
+    if (screenOpen()) closeCrt();
+    postCtl = null;
+    labLoad = false;
     cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');
     stopCheckpoint();
     setPower('standby');
+    L.emit('power', { on: false, reason, message: 'Power off · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы встали — гул уходит, даже если указатель остался на машине.
     humCheck();
     line('powering off', 'warn');
@@ -1501,7 +1515,20 @@
     tick();
   }
 
-  document.getElementById('power').addEventListener('click', function () {
+  const powerKey = document.getElementById('power');
+  let holdPower, forcedOff = false;
+  powerKey.addEventListener('pointerdown', e => {
+    forcedOff = false;
+    if (e.button || !state.powered) return;
+    holdPower = setTimeout(() => {
+      if (!state.powered) return;
+      forcedOff = true;
+      powerOff('forced');
+    }, 2000);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'pointerleave']) powerKey.addEventListener(event, () => clearTimeout(holdPower));
+  powerKey.addEventListener('click', function (e) {
+    if (forcedOff && e.detail) { forcedOff = false; return; }
     sfx('click');
     if (rig.classList.contains('init')) {
       line('power inhibited · bmc init', 'warn');
@@ -1730,10 +1757,11 @@
   function badConfig() {
     const gone = sel => chassis.querySelectorAll(sel + '.pulled').length
       && chassis.querySelectorAll(sel + '.pulled').length === chassis.querySelectorAll(sel).length;
-    return !!(gone('.dimm') || gone('.cpu-slot'));
+    return desktopActive ? !L.machine.training(desktopHost()).ok : !!(gone('.dimm') || gone('.cpu-slot'));
   }
 
   function updateFault() {
+    reportParts();
     let any = false;
     // Единственная лампа, которую зажигает не вынутый узел, а строка в
     // прошивке: без окна выше четырёх гигабайт карте в райзере некуда лечь
@@ -1742,11 +1770,12 @@
     const no4g = rig.classList.contains('nv-no4g')
                  && HW.riser.some(r => !r.empty);
     for (const key in LP_MAP) {
-      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g);
+      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g) ||
+        (key === 'ps' && L.ac() < 2) || (key === 'dasd' && L.raid.state() !== 'clean') || (key === 'nic' && state.powered && !L.net.active());
       rig.classList.toggle('fault-' + key, on);
       any = any || on;
     }
-    const cnfg = badConfig();
+    const cnfg = badConfig() || L.hung();
     rig.classList.toggle('fault-cnfg', cnfg);
     any = any || cnfg;
     const wasAny = rig.classList.contains('has-fault');
@@ -1775,9 +1804,9 @@
   function faultLog() {
     const rows = [];
     for (const key in LP_MAP) {
-      if (chassis.querySelector(LP_MAP[key])) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
+      if (rig.classList.contains('fault-' + key)) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
     }
-    if (badConfig()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
+    if (badConfig() || L.hung()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
     const latched = rig.classList.contains('fault-latched');
     if (!rows.length && !latched) return [];
     if (rows.length) {
@@ -1802,8 +1831,7 @@
   let poweredBeforeLoss = false;
 
   function updateMains() {
-    const total = chassis.querySelectorAll('.psu').length;
-    const down = total > 0 && chassis.querySelectorAll('.psu.pulled').length >= total;
+    const down = desktopActive && !L.ac();
     if (down === mainsDown) return;
     mainsDown = down;
     rig.classList.toggle('blackout', down);
@@ -1815,9 +1843,8 @@
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
       poweredBeforeLoss = state.powered;
-      state.powered = false; save();
-      setPower('standby');
-      line('all psu removed · ac lost, system down hard', 'err');
+      if (state.powered) powerOff('ac');
+      line('ac lost, system down hard', 'err');
       selAdd('Power Unit · power lost — оба ввода обесточены разом', 'err');
     } else {
       line('ac restored · standby', 'warn');
@@ -1880,7 +1907,7 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
-    updateThermal(on);
+    updateThermal(on && !L.hung());
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
@@ -1961,6 +1988,7 @@
     // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
     // разом, читаются рывком.
     hotParts = new WeakSet();
+    L.emit('reassembled');
     rig.classList.add('stowing');
     stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
     chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
@@ -2298,7 +2326,6 @@
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
-      const before = pick.classList.contains('pulled');
       if (kind && kind.pull) {
         // Такой узел и звучит сам: только он знает, что это было — откинутая
         // защёлка, ход по направляющим или возврат в корзину. Снаружи все три
@@ -2312,13 +2339,7 @@
         line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
       }
       updateFault();
-      if (state.powered && liveBoard.contains(pick) && pick.matches('.fan, .psu, .bay')) {
-        if (!before && pick.matches('.pulled')) hotParts.add(pick);
-        if (before && !pick.matches('.pulled') && hotParts.delete(pick)) {
-          window.unlockBadge?.('swap');
-          if (pick.matches('.psu') && !liveBoard.querySelector('.psu.pulled')) window.unlockBadge?.('uptime');
-        }
-      }
+      syncLinks();
       return;
     }
     const unit = e.target.closest('.unit[data-href]');
@@ -2458,6 +2479,9 @@
     }
     if (spec.needs === 'power' && !state.powered) {
       return [{ t: spec.name + ': машина выключена · power on', c: 'warn' }];
+    }
+    if (L.hung() && (spec.needs === 'power' || ['nvme', 'lscpu', 'lspci', 'uptime'].includes(spec.name))) {
+      return [{ t: 'Host halted · check SEL and cycle power', c: 'err' }];
     }
     const out = spec.run({
       argv: argv,
@@ -2922,6 +2946,7 @@
   function stopStress(shell, reason) {
     clearTimeout(shell.stress.timer);
     shell.stress = null;
+    if (!labLoad && !shells.some(s => s.stress)) L.emit('load', { on: false });
     shell.prompt.readOnly = false;
     shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
     line('stress-ng: ' + reason, 'muted', shell.log);
@@ -3477,14 +3502,15 @@
   const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
 
   function updateThermal(on) {
-    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    if (!on) labLoad = false;
+    if (!labLoad && !thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
     const now = performance.now();
     const nv = nvBag();
     const { threads, spec } = cpuState(nv);
     const dt = (now - thermal.at) / 1000;
     thermal.at = now;
     const cap = Number(nv.powerLimit) || spec.tdp;
-    const target = thermal.load * cap / spec.tdp;
+    const target = thermal.load * cap / spec.tdp * (L.machine.throttled() ? .6 : 1);
     thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
     thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
     thermal.workers = 0;
@@ -3492,15 +3518,15 @@
       if (!shell.stress) continue;
       if (!on || !threads) stopStress(shell, 'system unavailable');
       else {
-        shell.stress.cpuSeconds += shell.stress.share * dt;
+        shell.stress.cpuSeconds += shell.stress.share * dt * (L.machine.throttled() ? .6 : 1);
         thermal.workers += shell.stress.workers;
       }
     }
-    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    thermal.load = threads && on ? labLoad ? 1 : Math.min(1, thermal.workers / threads) : 0;
     for (const { stress } of shells) {
       if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
     }
-    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+    if (!on || (!labLoad && !thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
       thermal.heat = thermal.fan = 0;
     }
     updateFanSpeed(nv);
@@ -3524,16 +3550,17 @@
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + thermal.heat * 38;
+        const v = L.machine.temp();
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
-        const v = 6 + Math.sin(Date.now() / 5200) * 4 + Math.random() * 3;
+        const link = L.net.active();
+        const v = !link || L.hung() ? 0 : (5 + Math.sin(Date.now() / 5200) * 3 + Math.random() * 2) * (1 - L.net.loss(link) / 100);
         return { v: v, text: v.toFixed(1) + ' Gb/s', warn: false };
       }
       case 'iops': {
         const base = 240 - drivesOut * 38;
-        const v = Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
+        const v = L.hung() ? 0 : L.raid.factor() * Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
         return { v: v, text: Math.round(v) + 'k', warn: drivesOut > 0 };
       }
       case 'power': {
@@ -3544,7 +3571,7 @@
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
         const base = 0.18 + Math.random() * 0.06;
-        const load = base + (0.96 - base) * thermal.load;
+        const load = base + ((L.machine.throttled() ? .6 : .96) - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -3596,7 +3623,7 @@
   // under SMT, and all of that only over the sockets that are in place now.
   function cpuState(nv) {
     const spec = HW.cpu || {};
-    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.pulled'));
+    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.opened'));
     const perSocket = nv && nv.cores && nv.cores !== 'All' ? Number(nv.cores) : (spec.cores || 0);
     const smt = !nv || nv.ht !== 'Disabled';
     return { sockets: sockets, cores: perSocket * sockets,
@@ -3640,6 +3667,7 @@
            'сама. Кнопка RESET на панели диагностики гасит её, не читая.'],
     run: function () {
       window.unlockBadge?.('logs');
+      L.emit('sel', { serial: rma.replacement });
       const cleared = faultLog();
       const head = SEL_LOG.length
         ? [{ t: 'ID      EVENT', c: 'muted' }].concat(SEL_LOG.map(function (e) {
@@ -3661,7 +3689,7 @@
       if (counts('.bay.pulled')) gone.push(counts('.bay.pulled') + ' дисков');
       if (counts('.psu.pulled')) gone.push(counts('.psu.pulled') + ' БП');
       if (counts('.riser.pulled')) gone.push(counts('.riser.pulled') + ' райзеров');
-      if (counts('.cpu-slot.pulled')) gone.push(counts('.cpu-slot.pulled') + ' ЦП');
+      if (counts('.cpu-slot.opened')) gone.push(counts('.cpu-slot.opened') + ' ЦП');
       return [
         { t: 'power   : ' + (state.powered ? 'on' : 'standby'), c: state.powered ? 'ok' : 'muted' },
         { t: 'cover   : ' + (rig.classList.contains('lid-off') ? 'removed' : 'in place') },
@@ -3669,8 +3697,9 @@
         { t: 'cpu     : ' + cpu.sockets + '× ' + (cpu.spec.short || '—') + ' · '
              + cpu.cores + 'c/' + cpu.threads + 't всего' },
         { t: 'memory  : ' + dimm.in + ' of ' + dimm.total + ' · ' + (dimm.gb / 1024).toFixed(2) + ' TiB' },
-        { t: 'health  : ' + (gone.length ? 'degraded · вынуто: ' + gone.join(', ') : 'ok'),
-          c: gone.length ? 'warn' : 'ok' },
+        { t: 'health  : ' + (L.hung() ? 'halted' : L.machine.throttled() ? 'throttled' : gone.length ? 'degraded · вынуто: ' + gone.join(', ') : L.ac() < 2 || L.raid.state() !== 'clean' ? 'degraded' : 'ok'),
+          c: L.hung() || gone.length || L.ac() < 2 || L.raid.state() !== 'clean' ? 'warn' : 'ok' },
+        { t: 'md0     : ' + L.raid.state() + ' · bond0: ' + (L.net.active() || 'down') },
       ];
     },
   });
@@ -3690,11 +3719,11 @@
       // глазах.
       const снят = function (n) {
         const s = rig.querySelector('.cpu-slot[data-cpu="' + n + '"]');
-        return !!(s && s.classList.contains('pulled'));
+        return !!(s && s.classList.contains('opened'));
       };
       const темп = function (n, dv) {
         return снят(n)
-          ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
+          ? { t: 'CPU' + n + ' Temp      — · socket empty', c: 'muted' }
           : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
               c: out || temp.warn ? 'warn' : 'ok' };
       };
@@ -3710,8 +3739,8 @@
         { t: 'Pkg Power Cap  ' + (ctx.nv && ctx.nv.powerLimit
              ? ctx.nv.powerLimit + ' W' : HW.cpu.tdp + ' W (auto)'),
           c: ctx.nv && ctx.nv.powerLimit ? 'warn' : 'ok' },
-        { t: 'PSU Redundancy ' + (HW.psu.n - counts('.psu.pulled')) + ' of ' + HW.psu.n,
-          c: counts('.psu.pulled') ? 'warn' : 'ok' },
+        { t: 'PSU Redundancy ' + L.ac() + ' of ' + HW.psu.n,
+          c: L.ac() < HW.psu.n ? 'warn' : 'ok' },
         { t: 'DIMM Populated ' + dimm.in + ' of ' + dimm.total, c: dimm.out ? 'warn' : 'ok' },
       ];
       const pat = ctx.args[0];
@@ -3768,6 +3797,11 @@
     return out;
   }
 
+  cmd({
+    name: 'mdadm', group: 'STORAGE', needs: 'power', brief: 'Inspect and service the RAID5 volume',
+    usage: 'mdadm --detail /dev/md0 | mdadm /dev/md0 --fail|--remove|--add /dev/nvmeNn1',
+    run: ({ args }) => L.raid.mdadm(args).map(t => ({ t }))
+  });
   const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
   const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
 
@@ -3784,6 +3818,7 @@
       const [action = 'list', device] = ctx.args;
       if (action === 'list' && ctx.args.length <= 1) {
         return nvmeDrives.map(function ({ b, path }) {
+          b = { ...b, ...L.raid.drive(b.bay) };
           const slot = path + ' bay ' + b.bay + '  ';
           if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
           return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
@@ -3793,11 +3828,12 @@
       if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
       const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
       if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
-      const b = drive.b;
+      const b = { ...drive.b, ...L.raid.drive(drive.b.bay) };
+      L.emit('smart', { id: b.bay, serial: b.serial });
       return [
         { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
         { t: 'serial_number     : ' + b.serial },
-        { t: 'critical_warning  : 0x00' },
+        { t: 'critical_warning  : ' + (b.failed ? '0x04' : '0x00') },
         { t: 'percentage_used   : ' + (100 - b.life) + '%' },
         { t: 'power_on_hours    : ' + b.power_on_hours },
         { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },
@@ -4047,7 +4083,7 @@
   function fsFansOut() { return chassis.querySelectorAll('.fan.pulled').length; }
   function fsDimmsOut() { return chassis.querySelectorAll('.dimm.pulled').length; }
   function fsBayPulled(i) { return !!chassis.querySelector('.bay.pulled[data-unit="hdd' + i + '"]'); }
-  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.pulled[data-cpu="' + n + '"]'); }
+  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.opened[data-cpu="' + n + '"]'); }
   function fsRiserPulled(k) { return !!chassis.querySelector('.riser.pulled[data-riser="' + k + '"]'); }
   function fsPsuPulled(k) { return !!chassis.querySelector('.psu.pulled[data-psu="' + k + '"]'); }
   function fsEfiPresent(ctx) { return (ctx.nv || {}).mode !== 'Legacy'; }
@@ -4244,7 +4280,7 @@
     const kids = {};
     if ((ctx.nv || {}).iommu === 'Disabled') return kids;
     const cpu = ctx.HW.cpu || {};
-    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.pulled').length);
+    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.opened').length);
     for (let i = 0; i < present; i++) {
       kids['ivhd' + i] = fsDir({
         type: fsFile(function () { return [{ t: 'AMD-Vi' }]; }),
@@ -4260,14 +4296,14 @@
     ['eth0', 'eth1'].forEach(function (name, idx) {
       kids[name] = fsDir({
         address: fsFile(function () { return [{ t: fsMac(ctx, idx) }]; }),
-        operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+        operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
       });
     });
     if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
-          operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+          operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
         });
       });
     }
@@ -4279,7 +4315,7 @@
     ['1', '2'].forEach(function (k) {
       if (fsPsuPulled(k)) return;                 // a pulled supply is dead and gone
       kids['PSU' + k] = fsDir({
-        online: fsFile(function () { return [{ t: state.powered ? '1' : '0' }]; }),
+        online: fsFile(function () { return [{ t: L.net.feed(Number(k)) ? '1' : '0' }]; }),
         type: fsFile(function () { return [{ t: 'Mains' }]; }),
       });
     });
@@ -4306,7 +4342,7 @@
     };
     (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + L.raid.drive(b.bay).serial }], { mode: 'crw-------' });
       kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
@@ -4445,6 +4481,8 @@
   function fsHomeEntries() {
     const opts = { owner: 'cosmdandy', group: 'cosmdandy' };
     return {
+      ...Object.fromEntries(Object.entries(L.discoveries.files()).map(([name, lines]) => [name,
+        fsFile((metadata = false) => (metadata ? lines : L.discoveries.read(name)).map(t => ({ t })), opts)])),
       README: fsFile(function () {
         return [
           { t: 'cosmdandy @ CD93-FS1' }, { t: '' },
@@ -4488,6 +4526,12 @@
   function fsBuildRoot(ctx) {
     return fsDir({
       proc: fsDir({
+        mdstat: fsFile(() => L.raid.mdstat().map(t => ({ t }))),
+        net: fsDir({ bonding: fsDir({ bond0: fsFile(() => [
+          { t: 'Bonding Mode: fault-tolerance (active-backup)' },
+          { t: 'Currently Active Slave: ' + (L.net.active() || 'None') },
+          ...['sfp0', 'sfp1'].map(name => ({ t: name + ' MII Status: ' + (L.net.up(name) ? 'up' : 'down') }))
+        ]) }) }),
         cpuinfo: fsFile(fsProcCpuinfo(ctx)),
         meminfo: fsFile(fsProcMeminfo(ctx)),
         uptime: fsFile(fsProcUptime()),
@@ -4577,7 +4621,7 @@
 
   function fsLsLine(name, node) {
     const isDir = node.type === 'dir';
-    const size = isDir ? 4096 : fsByteSize(node.read());
+    const size = isDir ? 4096 : fsByteSize(node.read(true));
     return { t: node.mode + ' 1 ' + node.owner + ' ' + node.group + ' '
                 + String(size).padStart(8) + ' Jul 30 00:00 ' + name + (isDir ? '/' : ''),
              c: isDir ? 'ok' : '' };
@@ -4872,6 +4916,12 @@
       if (args.length && !names.includes(args[0])) return [{ t: 'lldpctl: no such interface', c: 'err' }];
       const rows = [{ t: 'LLDP neighbors:', c: 'ok' }];
       (args.length ? args : names).forEach(function (name) {
+        if (!neighbors[name]) return;
+        if (args.length) window.lab.net.inspect(name);
+        if (!window.lab.net.up(name)) {
+          if (args.length) rows.push({ t: name + ': no carrier', c: 'warn' });
+          return;
+        }
         const [host, port] = neighbors[name];
         rows.push({ t: 'Interface: ' + name + '  via LLDP' },
                   { t: '  SysName: ' + host }, { t: '  PortID:  ifname ' + port });
@@ -4882,6 +4932,9 @@
 
   function opticalModule(name) {
     const first = name === 'sfp0';
+    const rx = window.lab.net.rx(name);
+    const power = rx < -7.5 ? (10 ** (rx / 10)).toFixed(4) + ' mW / ' + rx.toFixed(2) :
+      first ? '0.3890 mW / -4.10' : '0.3631 mW / -4.40';
     return [
       'Identifier                 : 0x03 (SFP)',
       'Connector                  : 0x07 (LC)',
@@ -4897,9 +4950,9 @@
       'Module voltage             : ' + (first ? '3.2980' : '3.3010') + ' V',
       'Laser bias current         : ' + (first ? '6.120' : '6.340') + ' mA',
       'Laser output power         : ' + (first ? '0.5890 mW / -2.30' : '0.5623 mW / -2.50') + ' dBm',
-      'Receiver signal average optical power: ' + (first ? '0.3890 mW / -4.10' : '0.3631 mW / -4.40') + ' dBm',
+      'Receiver signal average optical power: ' + power + ' dBm',
       'Laser output power low alarm: Off',
-      'Laser rx power low alarm   : Off',
+      'Laser rx power low alarm   : ' + (rx < -7.5 ? 'On' : 'Off'),
     ].map(function (t) { return { t: t }; });
   }
 
@@ -4913,6 +4966,7 @@
       clearTimeout(timer);
       observer.disconnect();
       port.classList.remove('locating');
+      window.lab.net.locate(name, false);
       locators.delete(port);
       shells.forEach(fitTerminal);
     }
@@ -4925,31 +4979,41 @@
     const timer = setTimeout(stop, seconds * 1000);
     locators.set(port, stop);
     port.classList.add('locating');
+    window.lab.net.locate(name, true);
     maximizeTerminal(false);
     shells.forEach(fitTerminal);
     return [{ t: 'Identifying ' + name + ' for ' + seconds + ' seconds', c: 'ok' }];
   }
 
-  const ethtoolUsage = 'ethtool -m <interface> | ethtool -p <interface> <seconds>';
+  const ethtoolUsage = 'ethtool [-m|-S] <interface> | ethtool -p <interface> <seconds>';
   cmd({
     name: 'ethtool', group: 'NETWORK', needs: 'power',
     brief: 'Read SFP+ diagnostics or identify a port', usage: ethtoolUsage,
     help: ['ethtool -m sfp0', 'ethtool -p sfp0 10  (1-300 seconds)'],
     complete: function (argv, i) {
-      if (i === 1) return ['-m', '-p'];
+      if (i === 1) return ['-m', '-p', '-S', ...netNames()];
       if (i === 2 && argv[1] === '-m') return netNames().filter(name => name.startsWith('sfp'));
-      if (i === 2 && argv[1] === '-p') return netNames();
+      if (i === 2 && ['-p', '-S'].includes(argv[1])) return netNames();
       if (i === 3 && argv[1] === '-p' && netNames().includes(argv[2])) return ['10'];
       return [];
     },
     run: function ({ args }) {
-      const [mode, name, duration] = args;
-      if (!(mode === '-m' && args.length === 2 || mode === '-p' && args.length === 3)) {
+      const [mode, name, duration] = args.length === 1 && !args[0].startsWith('-') ? ['link', args[0]] : args;
+      if (!(mode === 'link' || ['-m', '-S'].includes(mode) && args.length === 2 || mode === '-p' && args.length === 3)) {
         return [{ t: 'Usage: ' + ethtoolUsage, c: 'err' }];
       }
       if (!netNames().includes(name)) return [{ t: 'ethtool: no such interface', c: 'err' }];
+      const net = window.lab.net;
+      if (mode !== '-p') net.inspect(name);
+      if (mode === 'link') {
+        const speed = name.startsWith('sfp') ? '10000' : '1000';
+        return [{ t: 'Settings for ' + name + ':' },
+                { t: '  Speed: ' + (net.up(name) ? speed + 'Mb/s' : 'Unknown!') },
+                { t: '  Link detected: ' + (net.up(name) ? 'yes' : 'no') }];
+      }
+      if (mode === '-S') return [{ t: 'NIC statistics:' }, { t: '  rx_crc_errors: ' + net.crc(name) }];
       if (mode === '-m') {
-        if (!name.startsWith('sfp')) return [{ t: 'ethtool: no optical module on ' + name, c: 'err' }];
+        if (!net.module(name)) return [{ t: 'ethtool: no optical module on ' + name, c: 'err' }];
         return opticalModule(name);
       }
       if (!/^\d+$/.test(duration) || Number(duration) < 1 || Number(duration) > 300) {
@@ -5300,7 +5364,11 @@
   // стирает её сама, как только загрузилась.
   let bootNext = null;
 
+  let lastNv = cloneNv(nv);
   function saveNv() {
+    const keys = Object.keys(NV_DEFAULT).filter(k => !k.endsWith('Pw') && JSON.stringify(nv[k]) !== JSON.stringify(lastNv[k]));
+    lastNv = cloneNv(nv);
+    if (keys.length) L.emit('bios', { keys, message: 'BIOS updated: ' + keys.join(', ') });
     try { localStorage.setItem('rig-nv', JSON.stringify(nv)); } catch (e) {}
   }
 
@@ -5332,6 +5400,7 @@
   // обороты падают вслед за частотой, а не живут отдельной жизнью.
   function fanPolicyEffective(src) {
     const s = src || nv;
+    if (L.discoveries.sample()) return 'Performance';
     return s.power === 'Efficiency' ? fanPolicyIds()[0] : s.fanPolicy;
   }
 
@@ -5383,8 +5452,8 @@
 
   function bootAvailable(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled';
-    if (key === 'nvme') return drivesIn() > 0 && s.mode !== 'Legacy';
+    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled' && L.net.pxe();
+    if (key === 'nvme') return L.raid.bootable() && s.mode !== 'Legacy';
     // Виртуальный носитель существует всегда — он внутри контроллера, — но
     // грузиться с него можно, только когда к нему что-то подключено. Пустой
     // привод в списке есть, а загрузиться с него нельзя: ровно так и ведёт
@@ -5394,8 +5463,8 @@
 
   function bootWhyNot(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : 'PXE boot disabled';
-    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : 'no drive in cage';
+    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : s.pxe === 'Disabled' ? 'PXE boot disabled' : 'no network carrier';
+    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : drivesIn() ? 'RAID volume offline' : 'no drive in cage';
     return 'no media attached';
   }
 
@@ -5629,8 +5698,12 @@
       bootNext = null;
     }
 
+    const training = L.machine.training(desktopHost());
     let bootFailed = false;
-    if (!first) {
+    if (!training.ok) {
+      push('CPU or local memory missing · training failed', 'err', 260, 0x53);
+      bootFailed = true;
+    } else if (!first) {
       // Ни одного устройства: пустая корзина, выключенный сетевой стек, Legacy
       // поверх GPT. Проверка ловила когда-то только последний случай, и машина
       // бодро грузилась с накопителя, которого нет в шасси.
@@ -5643,7 +5716,9 @@
       push('Booting ' + BOOT_TARGET[first] + ' ...', 'muted', 240, 0xad);
     }
 
-    return { lines: rows, bootFailed: bootFailed };
+    if (training.slow) rows.splice(4, 0, { t: 'Extended memory training', d: 950, code: 0x2b });
+    return { lines: rows, bootFailed, minimal: training.minimal,
+      reason: !training.ok ? 'memory' : !bootFailed ? 'ready' : nv.mode === 'Legacy' ? 'config' : 'storage' };
   }
 
   function crtPostLine(t, c) {
@@ -5723,23 +5798,30 @@
     disarmWatchdog();
 
     let i = 0;
+    const attempt = postCtl;
     (function step() {
       // The run may have been abandoned mid-flight: clicking the self-test
       // away nulls postCtl while the next line is still on the timer, and a
       // second POST replaces it outright. Either way this chain has nothing
       // left to print — without the guard it read .skip off null and threw.
-      if (!postCtl) return;
+      if (postCtl !== attempt || L.hung() || !state.powered) return;
       if (i >= built.lines.length) {
         postCtl.done = true;
         if (postCtl.f2Pending) { enterSetupFromPost(); return; }
         if (postCtl.bootPending) { postCtl.bootPending = false; openBootMenu(true); return; }
+        const rare = L.discoveries.post();
+        if (rare) line(rare, 'muted');
+        L.emit('post', { ok: !built.bootFailed, minimal: built.minimal, reason: built.reason,
+          message: built.bootFailed ? 'POST failed: ' + built.reason : 'POST complete', level: built.bootFailed ? 'err' : 'ok' });
+        syncLinks();
+        updateFault();
         if (built.bootFailed) {
           postCtl.hung = true;
           if (showScreen && quiet) {          // логотип уезжает: живая машина показывает отказ
             postLog.hidden = false;
             if (postLogo) postLogo.hidden = true;
           }
-          selAdd('No bootable device', 'err');
+          selAdd(built.reason === 'memory' ? 'Memory training failed' : 'No bootable device', 'err');
           armWatchdog();
           if (!showScreen) postCtl = null;   // no screen — nobody to catch F2 anyway
           return;                             // we hang on the screen, like a real machine with no disk
@@ -5755,6 +5837,7 @@
       }
       const row = built.lines[i++];
       wait(postCtl.skip ? 0 : row.d, function () {
+        if (postCtl !== attempt || L.hung() || !state.powered) return;
         if (row.code !== undefined && row.code !== null) postCode(row.code);
         crtPostLine(row.t, row.c);
         step();
@@ -6786,7 +6869,7 @@
   });
 
   // ── Start-up ───────────────────────────────────────────────────────────
-  const first = !state.visited;
+  const first = !state.visited && !L.read('chassis', null);
   const restoredAt = Date.now();
   if (state.powered && (!Number.isSafeInteger(state.bootAt) || state.bootAt <= 0 || state.bootAt > restoredAt)) {
     state.bootAt = restoredAt;
@@ -6801,7 +6884,9 @@
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
     if (rig.classList.contains('lid-off') !== off) sfx('lid');
     rig.classList.toggle('lid-off', off);
+    const moved = state.lid !== off;
     state.lid = off; save();
+    if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
@@ -6872,5 +6957,110 @@
     tick();
   }
 
-  window.setInterval(tick, 1000);
+  const socketsLab = [];
+  for (const [kind, selector, attr] of [
+    ['cpu', '.cpu-slot', 'cpu'], ['sink', '.cpu-slot', 'cpu'], ['fan', '.fan[data-fan]', 'fan'],
+    ['psu', '.psu[data-psu]', 'psu'], ['dimm', '.dimm[data-dimm]', 'dimm'],
+    ['disk', '.bay.pick[data-unit]', 'unit'], ['riser', '.riser[data-riser]', 'riser']
+  ]) {
+    for (const node of liveBoard.querySelectorAll(selector)) {
+      const raw = node.dataset[attr];
+      const id = kind === 'dimm' ? raw : Number(raw.replace(/^hdd/, ''));
+      if (kind === 'disk' && !L.raid.drive(id)) continue;
+      socketsLab.push({ kind, node, id, flag: kind === 'cpu' ? 'opened' : 'pulled', out: false });
+    }
+  }
+  function desktopHost() {
+    const missing = { cpu: [], sink: [], fan: [], psu: [], dimm: [], disk: [], riser: [] };
+    for (const { kind, node, id, flag } of socketsLab) if (node.classList.contains(flag)) missing[kind].push(id);
+    const running = state.powered && !L.hung();
+    const { mode, pxe, netStack, above4g, vmedia } = nv;
+    return { powered: state.powered, running, mobile: false, lid: state.lid, missing,
+      load: running ? thermal.load : 0, heat: thermal.heat, watts: mainsDown ? 0 : metric('power').v,
+      rpm: state.powered && missing.fan.length < HW.fan.n ? fanRpmNow(nv) : 0, nv: { mode, pxe, netStack, above4g, vmedia } };
+  }
+  function reportParts() {
+    if (!desktopActive || L.host()?.mobile) return;
+    for (const unit of socketsLab) {
+      const { node, kind, id, flag } = unit;
+      const out = node.classList.contains(flag);
+      if (unit.out === out) continue;
+      unit.out = out;
+      const hot = state.powered && !L.hung() && ['fan', 'disk', 'psu'].includes(kind);
+      if (hot && out) hotParts.add(node);
+      L.emit('part', { kind, id, out, powered: state.powered, message: kind.toUpperCase() + ' ' + id + (out ? ' removed' : ' installed') });
+      if (hot && !out && hotParts.delete(node)) {
+        window.unlockBadge?.('swap');
+        if (kind === 'psu' && L.ac() === 2) window.unlockBadge?.('uptime');
+      }
+    }
+  }
+  function desktopPart(kind, id) {
+    if (kind === 'lid') return setLid(!state.lid);
+    const slot = socketsLab.find(s => s.kind === kind && s.id === id);
+    if (!slot) return;
+    const { node, flag } = slot;
+    if (kind === 'cpu' && !node.classList.contains('pulled') || kind === 'sink' && node.classList.contains('opened')) return;
+    const out = node.classList.toggle(flag);
+    if (kind === 'disk') node.classList.toggle('unlatched', out);
+    updateFault();
+    syncLinks();
+  }
+  function syncLinks() {
+    for (const { kind, id, node } of socketsLab) {
+      if (kind === 'psu') node.classList.toggle('no-input', !L.net.feed(id));
+      if (kind === 'disk') node.classList.toggle('failed', L.raid.drive(id).failed);
+    }
+    for (const port of liveBoard.querySelectorAll('.port-locator')) port.classList.toggle('link-down', !L.net.up(port.dataset.iface));
+    rig.classList.toggle('halted', L.hung());
+  }
+  function labInventory(source) {
+    const h = desktopHost();
+    if (source === 'bmc' ? !L.bmc() : source === 'os' ? !h.running : !h.powered) return '';
+    L.emit('inventory', { source, signature: L.signature(h) });
+    return [HW.board.model + ' · ' + cpuState(nv).sockets + ' CPU · ' + dimmState().gb + ' GB',
+      (HW.fan.n - h.missing.fan.length) + ' fans · ' + (HW.psu.n - h.missing.psu.length) + ' PSU',
+      ...HW.bay.filter(b => !b.filler && !h.missing.disk.includes(b.bay)).map(b => 'Bay ' + b.bay + ': ' + L.raid.drive(b.bay).serial)].join('\n');
+  }
+  desktopActive = true;
+  L.connect('desktop', {
+    host: desktopHost, part: desktopPart, inspect: labInventory,
+    restore(h) {
+      if (first && !reduced) return;
+      nv = loadNv();
+      state.powered = h.powered;
+      state.lid = !!h.lid;
+      rig.classList.toggle('lid-off', state.lid);
+      for (const s of socketsLab) {
+        s.out = Array.isArray(h.missing[s.kind]) && h.missing[s.kind].includes(s.id);
+        s.node.classList.toggle(s.flag, s.out);
+        if (s.kind === 'disk') s.node.classList.toggle('unlatched', s.out);
+      }
+      setPower(state.powered ? 'on' : 'standby');
+      labLoad = !!h.load;
+      save();
+    },
+    power(on, reason) {
+      if (state.powered === on || (on && rig.classList.contains('init'))) return;
+      if (on && nv.powerOnPw) L.close();
+      if (on) powerOn(reason); else powerOff(reason);
+    },
+    load(on) {
+      if (!desktopHost().running) return;
+      labLoad = on;
+      if (!on) for (const shell of shells) if (shell.stress) stopStress(shell, 'stopped');
+      tick();
+      L.emit('load', { on });
+    },
+    bios(patch) {
+      if (nv.adminPw) return line('BIOS locked · use setup', 'warn');
+      Object.assign(nv, patch);
+      saveNv();
+      applyNvEffects();
+    },
+    resetting: () => rig.classList.contains('bmc-reset'),
+    log(e) { selAdd(e.message, e.level); if (e.type === 'fault' || e.type === 'thermal') line(e.message, e.level); },
+    sync() { syncLinks(); updateFault(); }
+  });
+  window.setInterval(() => { if (!L.host()?.mobile) tick(); }, 1000);
 })();

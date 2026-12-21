@@ -53,7 +53,10 @@
     listeners.get(type)?.forEach(fn => fn(e));
     listeners.get('*')?.forEach(fn => fn(e));
     if (['cable', 'raid', 'thermal', 'fault', 'replace'].includes(type)) adapter?.sync();
-    if (changes.has(type)) refresh();
+    if (changes.has(type)) {
+      launch.toggleAttribute('data-fault', !!failure || lab.raid.state() !== 'clean' || ac() < 2);
+      refresh();
+    }
   }
   function el(tag, text = '', className = '') {
     const node = document.createElement(tag);
@@ -118,7 +121,7 @@
   }
   function bmc() { return !!ac() && lab.net.up('bmc') && !adapter?.resetting?.(); }
   function signature(h) {
-    const slots = ['cpu', 'dimm', 'disk', 'riser'].map(k => h.missing[k].slice().sort());
+    const slots = ['cpu', 'dimm', 'disk', 'riser', 'fan', 'psu', 'sink'].map(k => h.missing[k].slice().sort());
     const serials = hw.bay.filter(b => !b.filler && !h.missing.disk.includes(b.bay)).map(b => lab.raid.drive(b.bay).serial);
     return JSON.stringify([hw.board.model, slots, serials]);
   }
@@ -132,10 +135,20 @@
     if (!next || next === adapter) return;
     const previous = host();
     adapter = next;
-    if (previous) adapter.restore?.(previous);
+    const saved = previous || read('chassis', null);
+    if (typeof saved?.powered === 'boolean' && saved.missing) {
+      adapter.restore(saved);
+      if (!previous && saved.powered && ['mce', 'storage', 'config', 'memory'].includes(saved.failure)) failure = saved.failure;
+    }
     lastTick = performance.now();
     launch.hidden = dock.hidden = false;
     emit('ready');
+    const h = host();
+    if (h.powered && !failure) {
+      if (!lab.machine.training(h).ok) failure = 'memory';
+      else if (!lab.raid.bootable()) failure = 'storage';
+      else if (h.nv.mode === 'Legacy' && !(h.nv.netStack === 'Enabled' && h.nv.pxe === 'Enabled' && lab.net.pxe()) && h.nv.vmedia !== 'Attached') failure = 'config';
+    }
     adapter.sync();
   }
   function connect(name, driver) {
@@ -149,6 +162,11 @@
     power: (on, reason = 'button') => (reason !== 'bmc' || bmc()) && adapter.power(on, reason),
     load: on => adapter.load(on), bios: patch => adapter.bios(patch), inspect: source => adapter.inspect(source)
   };
+  for (const type of ['part', 'power', 'post', 'fault']) on(type, () => {
+    const h = host();
+    if (h) write('chassis', { powered: h.powered, lid: h.lid, missing: h.missing, failure });
+  });
+  on('raid', e => { if (e.state === 'failed' && host()?.running) crash('storage'); });
   wide.addEventListener('change', activate);
   setInterval(() => {
     if (!adapter) return;
@@ -179,7 +197,7 @@
   on('bios', () => { interrupt(); recover = ''; });
   on('reassembled', interrupt);
   on('part', e => {
-    if (recover === 'off' || recover === 'post') recover = '';
+    recover = '';
     if (!e.powered || !host().running || !['fan', 'psu'].includes(e.kind)) return;
     const id = e.kind + e.id;
     const healthy = !host().missing.fan.length && ac() === hw.psu.n;
@@ -210,5 +228,4 @@
     if (!e.connected) cables.add(key);
     else if (cables.delete(key) && (e.kind === 'feed' ? ac() === hw.psu.n : lab.net.up(e.port))) emit('readonly');
   });
-  on('raid', e => { if (e.state === 'failed') crash('storage'); });
 })();

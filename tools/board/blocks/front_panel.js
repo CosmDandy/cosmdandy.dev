@@ -19,7 +19,7 @@
     pendingPower = wait(delay, powerOn);
   }
 
-  function powerOn() {
+  function powerOn(reason = 'button') {
     clearTimeout(pendingPower);
     if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
@@ -41,6 +41,9 @@
     state.bootAt = Date.now();
     save();
     setPower('on');
+    L.emit('power', { on: true, reason, message: 'Power on · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы пошли. Загудит машина, только если на неё сейчас смотрят, —
     // решает это humCheck, здесь мы лишь сообщаем, что питание изменилось.
     humCheck();
@@ -49,8 +52,10 @@
     // does the host start.
     wait(90, function () {
       if (!state.powered) return;
+      const port = L.net.pxePort();
+      if (!port) return line('nic · no carrier', 'warn');
       rig.classList.add('net');
-      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
+      line('nic · link up ' + pxeSpeed(port.startsWith('sfp') ? HW.ports.sfp : HW.ports.eth), 'ok');
     });
     wait(220, function () {
       if (!state.powered || rig.classList.contains('bmc-reset')) return;
@@ -78,13 +83,20 @@
     tick();
   }
 
-  function powerOff() {
+  function powerOff(reason = 'button') {
+    if (!state.powered) return;
+    if (screenOpen()) closeCrt();
+    postCtl = null;
+    labLoad = false;
     cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');
     stopCheckpoint();
     setPower('standby');
+    L.emit('power', { on: false, reason, message: 'Power off · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы встали — гул уходит, даже если указатель остался на машине.
     humCheck();
     line('powering off', 'warn');
@@ -92,7 +104,20 @@
     tick();
   }
 
-  document.getElementById('power').addEventListener('click', function () {
+  const powerKey = document.getElementById('power');
+  let holdPower, forcedOff = false;
+  powerKey.addEventListener('pointerdown', e => {
+    forcedOff = false;
+    if (e.button || !state.powered) return;
+    holdPower = setTimeout(() => {
+      if (!state.powered) return;
+      forcedOff = true;
+      powerOff('forced');
+    }, 2000);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'pointerleave']) powerKey.addEventListener(event, () => clearTimeout(holdPower));
+  powerKey.addEventListener('click', function (e) {
+    if (forcedOff && e.detail) { forcedOff = false; return; }
     sfx('click');
     if (rig.classList.contains('init')) {
       line('power inhibited · bmc init', 'warn');

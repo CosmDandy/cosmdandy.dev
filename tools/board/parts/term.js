@@ -108,6 +108,9 @@
     if (spec.needs === 'power' && !state.powered) {
       return [{ t: spec.name + ': машина выключена · power on', c: 'warn' }];
     }
+    if (L.hung() && (spec.needs === 'power' || ['nvme', 'lscpu', 'lspci', 'uptime'].includes(spec.name))) {
+      return [{ t: 'Host halted · check SEL and cycle power', c: 'err' }];
+    }
     const out = spec.run({
       argv: argv,
       args: argv.slice(1),
@@ -571,6 +574,7 @@
   function stopStress(shell, reason) {
     clearTimeout(shell.stress.timer);
     shell.stress = null;
+    if (!labLoad && !shells.some(s => s.stress)) L.emit('load', { on: false });
     shell.prompt.readOnly = false;
     shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
     line('stress-ng: ' + reason, 'muted', shell.log);

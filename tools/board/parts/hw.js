@@ -6,14 +6,15 @@
   const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
 
   function updateThermal(on) {
-    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    if (!on) labLoad = false;
+    if (!labLoad && !thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
     const now = performance.now();
     const nv = nvBag();
     const { threads, spec } = cpuState(nv);
     const dt = (now - thermal.at) / 1000;
     thermal.at = now;
     const cap = Number(nv.powerLimit) || spec.tdp;
-    const target = thermal.load * cap / spec.tdp;
+    const target = thermal.load * cap / spec.tdp * (L.machine.throttled() ? .6 : 1);
     thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
     thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
     thermal.workers = 0;
@@ -21,15 +22,15 @@
       if (!shell.stress) continue;
       if (!on || !threads) stopStress(shell, 'system unavailable');
       else {
-        shell.stress.cpuSeconds += shell.stress.share * dt;
+        shell.stress.cpuSeconds += shell.stress.share * dt * (L.machine.throttled() ? .6 : 1);
         thermal.workers += shell.stress.workers;
       }
     }
-    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    thermal.load = threads && on ? labLoad ? 1 : Math.min(1, thermal.workers / threads) : 0;
     for (const { stress } of shells) {
       if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
     }
-    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+    if (!on || (!labLoad && !thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
       thermal.heat = thermal.fan = 0;
     }
     updateFanSpeed(nv);
@@ -53,16 +54,17 @@
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + thermal.heat * 38;
+        const v = L.machine.temp();
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
-        const v = 6 + Math.sin(Date.now() / 5200) * 4 + Math.random() * 3;
+        const link = L.net.active();
+        const v = !link || L.hung() ? 0 : (5 + Math.sin(Date.now() / 5200) * 3 + Math.random() * 2) * (1 - L.net.loss(link) / 100);
         return { v: v, text: v.toFixed(1) + ' Gb/s', warn: false };
       }
       case 'iops': {
         const base = 240 - drivesOut * 38;
-        const v = Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
+        const v = L.hung() ? 0 : L.raid.factor() * Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
         return { v: v, text: Math.round(v) + 'k', warn: drivesOut > 0 };
       }
       case 'power': {
@@ -73,7 +75,7 @@
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
         const base = 0.18 + Math.random() * 0.06;
-        const load = base + (0.96 - base) * thermal.load;
+        const load = base + ((L.machine.throttled() ? .6 : .96) - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -125,7 +127,7 @@
   // under SMT, and all of that only over the sockets that are in place now.
   function cpuState(nv) {
     const spec = HW.cpu || {};
-    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.pulled'));
+    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.opened'));
     const perSocket = nv && nv.cores && nv.cores !== 'All' ? Number(nv.cores) : (spec.cores || 0);
     const smt = !nv || nv.ht !== 'Disabled';
     return { sockets: sockets, cores: perSocket * sockets,
@@ -169,6 +171,7 @@
            'сама. Кнопка RESET на панели диагностики гасит её, не читая.'],
     run: function () {
       window.unlockBadge?.('logs');
+      L.emit('sel', { serial: rma.replacement });
       const cleared = faultLog();
       const head = SEL_LOG.length
         ? [{ t: 'ID      EVENT', c: 'muted' }].concat(SEL_LOG.map(function (e) {
@@ -190,7 +193,7 @@
       if (counts('.bay.pulled')) gone.push(counts('.bay.pulled') + ' дисков');
       if (counts('.psu.pulled')) gone.push(counts('.psu.pulled') + ' БП');
       if (counts('.riser.pulled')) gone.push(counts('.riser.pulled') + ' райзеров');
-      if (counts('.cpu-slot.pulled')) gone.push(counts('.cpu-slot.pulled') + ' ЦП');
+      if (counts('.cpu-slot.opened')) gone.push(counts('.cpu-slot.opened') + ' ЦП');
       return [
         { t: 'power   : ' + (state.powered ? 'on' : 'standby'), c: state.powered ? 'ok' : 'muted' },
         { t: 'cover   : ' + (rig.classList.contains('lid-off') ? 'removed' : 'in place') },
@@ -198,8 +201,9 @@
         { t: 'cpu     : ' + cpu.sockets + '× ' + (cpu.spec.short || '—') + ' · '
              + cpu.cores + 'c/' + cpu.threads + 't всего' },
         { t: 'memory  : ' + dimm.in + ' of ' + dimm.total + ' · ' + (dimm.gb / 1024).toFixed(2) + ' TiB' },
-        { t: 'health  : ' + (gone.length ? 'degraded · вынуто: ' + gone.join(', ') : 'ok'),
-          c: gone.length ? 'warn' : 'ok' },
+        { t: 'health  : ' + (L.hung() ? 'halted' : L.machine.throttled() ? 'throttled' : gone.length ? 'degraded · вынуто: ' + gone.join(', ') : L.ac() < 2 || L.raid.state() !== 'clean' ? 'degraded' : 'ok'),
+          c: L.hung() || gone.length || L.ac() < 2 || L.raid.state() !== 'clean' ? 'warn' : 'ok' },
+        { t: 'md0     : ' + L.raid.state() + ' · bond0: ' + (L.net.active() || 'down') },
       ];
     },
   });
@@ -219,11 +223,11 @@
       // глазах.
       const снят = function (n) {
         const s = rig.querySelector('.cpu-slot[data-cpu="' + n + '"]');
-        return !!(s && s.classList.contains('pulled'));
+        return !!(s && s.classList.contains('opened'));
       };
       const темп = function (n, dv) {
         return снят(n)
-          ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
+          ? { t: 'CPU' + n + ' Temp      — · socket empty', c: 'muted' }
           : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
               c: out || temp.warn ? 'warn' : 'ok' };
       };
@@ -239,8 +243,8 @@
         { t: 'Pkg Power Cap  ' + (ctx.nv && ctx.nv.powerLimit
              ? ctx.nv.powerLimit + ' W' : HW.cpu.tdp + ' W (auto)'),
           c: ctx.nv && ctx.nv.powerLimit ? 'warn' : 'ok' },
-        { t: 'PSU Redundancy ' + (HW.psu.n - counts('.psu.pulled')) + ' of ' + HW.psu.n,
-          c: counts('.psu.pulled') ? 'warn' : 'ok' },
+        { t: 'PSU Redundancy ' + L.ac() + ' of ' + HW.psu.n,
+          c: L.ac() < HW.psu.n ? 'warn' : 'ok' },
         { t: 'DIMM Populated ' + dimm.in + ' of ' + dimm.total, c: dimm.out ? 'warn' : 'ok' },
       ];
       const pat = ctx.args[0];
@@ -297,6 +301,11 @@
     return out;
   }
 
+  cmd({
+    name: 'mdadm', group: 'STORAGE', needs: 'power', brief: 'Inspect and service the RAID5 volume',
+    usage: 'mdadm --detail /dev/md0 | mdadm /dev/md0 --fail|--remove|--add /dev/nvmeNn1',
+    run: ({ args }) => L.raid.mdadm(args).map(t => ({ t }))
+  });
   const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
   const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
 
@@ -313,6 +322,7 @@
       const [action = 'list', device] = ctx.args;
       if (action === 'list' && ctx.args.length <= 1) {
         return nvmeDrives.map(function ({ b, path }) {
+          b = { ...b, ...L.raid.drive(b.bay) };
           const slot = path + ' bay ' + b.bay + '  ';
           if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
           return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
@@ -322,11 +332,12 @@
       if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
       const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
       if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
-      const b = drive.b;
+      const b = { ...drive.b, ...L.raid.drive(drive.b.bay) };
+      L.emit('smart', { id: b.bay, serial: b.serial });
       return [
         { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
         { t: 'serial_number     : ' + b.serial },
-        { t: 'critical_warning  : 0x00' },
+        { t: 'critical_warning  : ' + (b.failed ? '0x04' : '0x00') },
         { t: 'percentage_used   : ' + (100 - b.life) + '%' },
         { t: 'power_on_hours    : ' + b.power_on_hours },
         { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },

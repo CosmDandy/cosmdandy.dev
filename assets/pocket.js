@@ -47,11 +47,11 @@
   function host() {
     const running = online && !failed && !L.hung();
     const load = Number(running && loaded);
-    const rpm = missing.fan.length || heat > .75 ? hw.fan.rpm_max : hw.fan.rpm_nom;
+    const rpm = L.discoveries.sample() || missing.fan.length || heat > .75 ? hw.fan.rpm_max : hw.fan.rpm_nom;
     return {
       powered: online, running, mobile: true, lid, load, heat, nv: { ...nv },
       missing: Object.fromEntries(Object.entries(missing).map(([k, v]) => [k, [...v]])),
-      watts: online ? 186 + 26 * missing.fan.length + load * (hw.cpu.n - missing.cpu.length) * hw.cpu.tdp : standby,
+      watts: online ? 186 + 26 * missing.fan.length + load * (L.machine.throttled() ? .6 : 1) * (hw.cpu.n - missing.cpu.length) * hw.cpu.tdp : standby,
       rpm: online && missing.fan.length < hw.fan.n ? rpm : 0
     };
   }
@@ -337,6 +337,7 @@
   function load(on) {
     if (!active() || (on && !host().running)) return false;
     loaded = !!on;
+    L.emit('load', { on: loaded });
     readings();
     return true;
   }
@@ -474,5 +475,14 @@
       if (active() && part === 'SEL') render();
     });
   });
-  L.connect('mobile', { host, part: toggle, power, load, bios, inspect: inventory, sync });
+  function resume(h) {
+    online = h.powered;
+    loaded = !!h.load;
+    failed = false;
+    lid = !!h.lid;
+    for (const k of Object.keys(missing)) missing[k] = slots[k].filter(id => Array.isArray(h.missing[k]) && h.missing[k].includes(id));
+    swaps.clear();
+    post = '';
+  }
+  L.connect('mobile', { restore: resume, host, part: toggle, power, load, bios, inspect: inventory, sync });
 })();

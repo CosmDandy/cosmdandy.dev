@@ -35,7 +35,7 @@
   function fsFansOut() { return chassis.querySelectorAll('.fan.pulled').length; }
   function fsDimmsOut() { return chassis.querySelectorAll('.dimm.pulled').length; }
   function fsBayPulled(i) { return !!chassis.querySelector('.bay.pulled[data-unit="hdd' + i + '"]'); }
-  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.pulled[data-cpu="' + n + '"]'); }
+  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.opened[data-cpu="' + n + '"]'); }
   function fsRiserPulled(k) { return !!chassis.querySelector('.riser.pulled[data-riser="' + k + '"]'); }
   function fsPsuPulled(k) { return !!chassis.querySelector('.psu.pulled[data-psu="' + k + '"]'); }
   function fsEfiPresent(ctx) { return (ctx.nv || {}).mode !== 'Legacy'; }
@@ -232,7 +232,7 @@
     const kids = {};
     if ((ctx.nv || {}).iommu === 'Disabled') return kids;
     const cpu = ctx.HW.cpu || {};
-    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.pulled').length);
+    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.opened').length);
     for (let i = 0; i < present; i++) {
       kids['ivhd' + i] = fsDir({
         type: fsFile(function () { return [{ t: 'AMD-Vi' }]; }),
@@ -248,14 +248,14 @@
     ['eth0', 'eth1'].forEach(function (name, idx) {
       kids[name] = fsDir({
         address: fsFile(function () { return [{ t: fsMac(ctx, idx) }]; }),
-        operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+        operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
       });
     });
     if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
-          operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+          operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
         });
       });
     }
@@ -267,7 +267,7 @@
     ['1', '2'].forEach(function (k) {
       if (fsPsuPulled(k)) return;                 // a pulled supply is dead and gone
       kids['PSU' + k] = fsDir({
-        online: fsFile(function () { return [{ t: state.powered ? '1' : '0' }]; }),
+        online: fsFile(function () { return [{ t: L.net.feed(Number(k)) ? '1' : '0' }]; }),
         type: fsFile(function () { return [{ t: 'Mains' }]; }),
       });
     });
@@ -294,7 +294,7 @@
     };
     (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + L.raid.drive(b.bay).serial }], { mode: 'crw-------' });
       kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
@@ -433,6 +433,8 @@
   function fsHomeEntries() {
     const opts = { owner: 'cosmdandy', group: 'cosmdandy' };
     return {
+      ...Object.fromEntries(Object.entries(L.discoveries.files()).map(([name, lines]) => [name,
+        fsFile((metadata = false) => (metadata ? lines : L.discoveries.read(name)).map(t => ({ t })), opts)])),
       README: fsFile(function () {
         return [
           { t: 'cosmdandy @ CD93-FS1' }, { t: '' },
@@ -476,6 +478,12 @@
   function fsBuildRoot(ctx) {
     return fsDir({
       proc: fsDir({
+        mdstat: fsFile(() => L.raid.mdstat().map(t => ({ t }))),
+        net: fsDir({ bonding: fsDir({ bond0: fsFile(() => [
+          { t: 'Bonding Mode: fault-tolerance (active-backup)' },
+          { t: 'Currently Active Slave: ' + (L.net.active() || 'None') },
+          ...['sfp0', 'sfp1'].map(name => ({ t: name + ' MII Status: ' + (L.net.up(name) ? 'up' : 'down') }))
+        ]) }) }),
         cpuinfo: fsFile(fsProcCpuinfo(ctx)),
         meminfo: fsFile(fsProcMeminfo(ctx)),
         uptime: fsFile(fsProcUptime()),
@@ -565,7 +573,7 @@
 
   function fsLsLine(name, node) {
     const isDir = node.type === 'dir';
-    const size = isDir ? 4096 : fsByteSize(node.read());
+    const size = isDir ? 4096 : fsByteSize(node.read(true));
     return { t: node.mode + ' 1 ' + node.owner + ' ' + node.group + ' '
                 + String(size).padStart(8) + ' Jul 30 00:00 ' + name + (isDir ? '/' : ''),
              c: isDir ? 'ok' : '' };

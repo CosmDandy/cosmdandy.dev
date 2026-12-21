@@ -7,6 +7,7 @@
 // changes behaviour — without this test only a human clicking a node would
 // notice the breakage.
 import { createRequire } from 'node:module';
+import { testLab } from './lab.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
@@ -261,6 +262,8 @@ check('passport agrees with the schematic',
 const run = s => page.evaluate(cmd => (window.__rig.exec(cmd) || []).map(r => r.t).join('\n'), s);
 check('terminal responds', (await run('help')).includes('ОБОЛОЧКА'), 'help');
 check('dimm prints 24 of 24', (await run('dimm')).includes('24 of 24'), await run('dimm'));
+check('reassembly alone cannot clear a machine check', await page.evaluate(() => lab.hung()), 'MCE');
+await page.evaluate(() => { lab.power(false, 'forced'); lab.power(true); });
 check('nvme lists the installed drives',
   (await run('nvme list')).split('\n').length === spec.bay.filter(b => !b.filler).length, 'nvme');
 const fansOut = await run('fans');
@@ -1614,6 +1617,9 @@ await pressPart('.cpu-slot');
 check('the open socket matches the CPU', (await field.locator('#log').textContent()).includes(spec.cpu.socket + ' socket open'), spec.cpu.socket);
 await pressPart('.cpu-slot');
 
+check('a live CPU removal halts execution even after reseating', await field.evaluate(() => lab.hung()) &&
+      (await fieldCmd('ls /dev')).includes('halted'), 'MCE');
+await field.evaluate(() => { lab.power(false, 'forced'); lab.power(true); });
 const disks = spec.bay.filter(b => !b.filler);
 const replacement = disks.find(b => b.bay === 5);
 const smart = await Promise.all(disks.map(b => fieldCmd('nvme smart-log /dev/nvme' + b.bay)));
@@ -1713,7 +1719,7 @@ await backup.locator('[role=status]').filter({ hasText: oldest.sha }).waitFor({ 
 check('J29 loads the first archived SVG', await backup.locator('img').evaluate(el => el.naturalWidth > 0), oldest.sha);
 await field.keyboard.press('Escape');
 check('Escape restores the live board with primary selected', !await backup.count() && await sw('#j29-primary') === 'true' &&
-      (await sample()).temp === idle.temp, 'J29');
+      (await sample()).temp === await field.evaluate(() => Math.round(lab.machine.temp())), 'J29');
 await field.route('**/history/index.json', r => r.fulfill({ status: 404 }));
 await pressPart(uplink);
 await fieldCmd('reboot');
@@ -1741,7 +1747,8 @@ check('mains loss prevents Five Nines despite an earlier drive swap', await fiel
 await pressPart('.psu[data-psu="1"]');
 await pressPart('.psu[data-psu="1"]');
 await fieldCmd('dig bmc.cd93.test');
-check('desktop actions unlock all seven achievements', await field.locator('#scores').textContent() === 'Achievements 7/7',
+const originalBadges = pg => pg.evaluate(() => ['cycle','swap','uptime','logs','dns','jumper','archive'].every(id => localStorage.getItem('cd93.badge.' + id)));
+check('desktop actions unlock the seven original achievements', await originalBadges(field),
       await field.locator('#scores').textContent());
 await field.close();
 
@@ -1771,10 +1778,10 @@ await tapPhone('#pocket-power');
 check('standby stops drive activity', !(await mobile.locator('#machine .activity').count()), 'power');
 await tapPhone('#pocket-power');
 await partButton('Insert fan 1');
-check('an intervening shutdown prevents a hot swap', await scores(mobile) === 'Achievements 1/7', await scores(mobile));
+check('an intervening shutdown prevents a hot swap', await mobile.evaluate(() => !!localStorage['cd93.badge.cycle'] && !localStorage['cd93.badge.swap']), await scores(mobile));
 await partButton('Remove fan 1');
 await partButton('Insert fan 1');
-check('fan service can earn Hot Swap by itself', await scores(mobile) === 'Achievements 2/7', await scores(mobile));
+check('fan service can earn Hot Swap by itself', await mobile.evaluate(() => !!localStorage['cd93.badge.swap'] && !localStorage['cd93.badge.uptime']), await scores(mobile));
 await partButton('Power');
 await partButton('Remove PSU 2');
 await partButton('Insert PSU 2');
@@ -1790,16 +1797,22 @@ await tapPhone('#pocket-power');
 await mobile.locator('#first-board p').filter({ hasText: oldest.sha }).waitFor({ timeout: 5000 });
 await tapPhone('#first-board button');
 check('J29 restores primary and all seven achievements are attainable on a phone',
-      (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+      (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await originalBadges(mobile), await scores(mobile));
+const earnedBefore = await scores(mobile);
 await mobile.reload();
 await tapPhone('#scores');
-check('local achievements survive reload', await mobile.locator('#awards .unlocked').count() === 7, await scores(mobile));
+check('local achievements survive reload', await scores(mobile) === earnedBefore && await originalBadges(mobile) &&
+      await mobile.locator('#awards li').count() === 28, await scores(mobile));
 await mobile.keyboard.press('Escape');
 await mobile.setViewportSize({ width: 1200, height: 900 });
 await mobile.locator('body.view-rig #board').waitFor();
-check('the desktop shares progress with the mobile card', await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+check('the desktop shares progress with the mobile card', await scores(mobile) === earnedBefore, await scores(mobile));
 await mobile.close();
 
+for (const width of [320, 1440]) {
+  await testLab(browser, url, width);
+  check('server lab service and recovery at ' + width, true, '');
+}
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);
 if (errors.length) console.log(`  ERRORS: ${errors.slice(0, 2).join(' | ')}`);
