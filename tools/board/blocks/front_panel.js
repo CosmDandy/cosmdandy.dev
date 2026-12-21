@@ -85,3 +85,25 @@
   idBtn.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleIdentify(); }
   });
+
+  const serviceTag = document.getElementById('service-tag');
+  function setServiceTag(open) {
+    rig.classList.toggle('tag-open', open);
+    serviceTag.setAttribute('aria-expanded', String(open));
+    serviceTag.querySelector('title').textContent = open ? 'Stow service tag' : 'Pull service tag';
+    document.getElementById('service-tag-card').setAttribute('aria-hidden', String(!open));
+  }
+  function toggleServiceTag() {
+    if (rig.classList.contains('lp-open')) toggleLp();
+    const open = !rig.classList.contains('tag-open');
+    setServiceTag(open);
+    if (open && rig.classList.contains('zoom')) rigBody.scrollTo(0, 0);
+    sfx('click');
+  }
+  serviceTag.addEventListener('click', toggleServiceTag);
+  serviceTag.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) toggleServiceTag();
+    }
+  });
