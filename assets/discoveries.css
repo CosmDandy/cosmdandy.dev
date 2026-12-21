@@ -1,0 +1,25 @@
+#lab [data-panel="files"] input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  padding: .55rem;
+  border: 1px solid #53888d;
+  border-radius: .35rem;
+  background: #071824;
+  color: #b6f5eb;
+  font: 16px monospace;
+}
+#lab [data-panel="files"] .lab-row {
+  margin-block: .6rem;
+}
+#lab [data-panel="files"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#lab [data-panel="files"] pre:empty {
+  padding: 0;
+  border: none;
+}
+#lab [data-panel="files"] :focus-visible {
+  outline: 2px solid #81e9df;
+  outline-offset: 2px;
+}
