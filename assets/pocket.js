@@ -52,10 +52,10 @@
           ${repeat(3, i => `<rect x="${29 + i * 73}" y="19" width="65" height="24" rx="2" fill="url(#p-vents)"/>`)}
           <path d="M30 66H238M30 73H238M30 152H238M30 159H238" stroke="#14242c" stroke-width="4"/>
           <path d="M30 68H238M30 75H238M30 154H238M30 161H238" stroke="#70808a"/>
-          <text x="134" y="112" text-anchor="middle" fill="#ccd6d9" font-size="22" letter-spacing="3">${hw.board.model}</text>
-          <text x="134" y="133" text-anchor="middle" fill="#aac0c7" font-size="12" letter-spacing="2">${hw.board.vendor.toUpperCase()} · ${hw.board.form}</text>
+          <text x="134" y="112" text-anchor="middle" fill="#ccd6d9" font-size="22" letter-spacing="3" id="p-model"></text>
+          <text x="134" y="133" text-anchor="middle" fill="#aac0c7" font-size="12" letter-spacing="2" id="p-make"></text>
           ${repeat(6, i => `<g transform="translate(${i % 2 ? 260 : 8} ${17 + 88 * Math.floor(i / 2)})">${screw}</g>`)}
-          <rect x="29" y="176" width="57" height="19" rx="3" fill="#d0d7d2"/><text x="34" y="190" fill="#162129" font-size="11">${hw.board.sha}</text>
+          <rect x="29" y="176" width="57" height="19" rx="3" fill="#d0d7d2"/><text x="34" y="190" fill="#162129" font-size="11" id="p-serial"></text>
           <rect x="193" y="174" width="43" height="21" rx="4" fill="#101c22" stroke="#5d7278"/><path d="M197 188h35" stroke="#8e9ba8" stroke-width="6"/>
         </g>
       </g>
@@ -63,6 +63,9 @@
         ${rear ? `${supplies}<rect x="112" y="4" width="55" height="28" fill="url(#p-vents)"/>${repeat(5, i => `<g transform="translate(${172 + i * 18} 11)"><rect width="16" height="14" fill="#101a20" stroke="#99a6aa"/>${led(4, 3, i)}</g>`)}` : `${bays()}<rect x="8" y="32" width="44" height="12" rx="2" fill="#1a586a" stroke="#6598a5"/><text x="12" y="41" font-family="monospace" font-size="9" fill="#d6e7ea">ID TAG</text>
         <circle cx="230" cy="11" r="3" fill="${label}"/>${led(230, 23, 3)}<path d="M237 5v26" stroke="#53646a"/><path d="M252 9v8m-4-5a8 8 0 1 0 8 0" stroke="${online ? '#b0dd4d' : '#e39346'}" fill="none" stroke-width="2.4"/>`}
       </g>`;
+    get('p-model').textContent = hw.board.model;
+    get('p-make').textContent = hw.board.vendor.toUpperCase() + ' · ' + hw.board.form;
+    get('p-serial').textContent = hw.board.sha;
     get('readings').textContent = online ? `${fanOut || psuOut ? 'Degraded' : 'Online'}  ·  ${fanOut ? 55 : 42} °C  ·  ${fanOut ? 212 : 186} W` : 'Standby  ·  BMC online  ·  9 W';
   }
   const inspect = ['CPU', 'Memory', 'NVMe', 'Fans', 'Power', 'J29'];
