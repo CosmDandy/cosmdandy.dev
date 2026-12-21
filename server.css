@@ -2115,6 +2115,14 @@ body.view-rig .sfx-btn { display: grid; }
       animation: locatePort 0.8s steps(1, end) infinite;
     }
   }
+  .rig .psu.no-input :is(.led, .led.aux), .rig .port-locator.link-down:not(.locating) :is(.led-link, .led-act),
+  .rig .bay.failed .led-act { animation: none; fill-opacity: .08; }
+  .rig.service.lid-off .port-locator .port-outline { pointer-events: all; }
+  .rig .psu.no-input .fan-blades { animation-play-state: paused; }
+  .rig.on .bay.failed .led:not(.halo) { fill: #ff9a37; fill-opacity: 1; animation: none; }
+  .rig.on.halted .bay .led-act { fill-opacity: .08; animation: none; }
+  .rig.service.lid-off :is(.port-locator, [data-unit="bmc"], .bay.pulled .drive-body) { pointer-events: auto; cursor: pointer; }
+  .rig.service.lid-off :is(.port-locator, [data-unit="bmc"], .bay.pulled .drive-body):is(:hover, :focus-visible) { outline: 1px solid var(--cyan); }
 
   /* ── cpu ──────────────────────────────── */
   /* The processor stays in the socket — what comes off is the heatsink, as if

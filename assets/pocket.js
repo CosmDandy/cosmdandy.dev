@@ -59,7 +59,7 @@
   function toggle(kind, id) {
     if (!active() || !Object.hasOwn(slots, kind) || !slots[kind].includes(id)) return false;
     if (kind === 'sink' && missing.cpu.includes(id)) return false;
-    if (kind === 'cpu' && !missing.sink.includes(id)) toggle('sink', id);
+    if (kind === 'cpu' && !missing.sink.includes(id)) return false;
     const out = kind === 'lid' ? !lid : !missing[kind].includes(id);
     if (kind === 'lid') {
       lid = out;
@@ -94,6 +94,7 @@
   function draw() {
     root.classList.toggle('rear', rear);
     root.classList.toggle('online', online);
+    rearControls.hidden = !rear;
     get('pocket-power').hidden = rear;
     get('pocket-tag').hidden = rear;
     get('pocket-power').setAttribute('aria-label', online ? 'Power off' : 'Power on');
@@ -101,7 +102,7 @@
     const fans = repeat(hw.fan.n, i => `<g data-part="Fans" transform="translate(${38 + i * 64} 174)">
       <rect x="-29" y="-24" width="58" height="50" rx="4" fill="#0a1419" stroke="#4b6367"/>
       ${missing.fan.includes(i) ? '<text x="-12" y="4" fill="#ef954b">OUT</text>' : `<circle r="21" fill="#05090d" stroke="#849698" stroke-width="2"/><g class="p-rotor" fill="#52606b">${repeat(hw.fan.blades, j => `<path transform="rotate(${360 * j / hw.fan.blades})" d="M0 0Q-10 -10 -3 -20L8 -17Q1 -10 3 0Z"/>`)}</g><circle r="7" fill="#182327"/><path d="M-26 -21v42" stroke="#ee872f" stroke-width="3"/>`}</g>`);
-    const supplies = repeat(hw.psu.n, i => `<g transform="translate(${4 + i * 52} 3)"><rect width="50" height="30" fill="#0c161d" stroke="#717d86"/>${missing.psu.includes(i + 1) ? '' : `<rect x="4" y="4" width="22" height="22" fill="url(#p-vents)"/><path d="M30 7h15v14H30z" fill="#050809" stroke="#ef8338"/>${led(38, 25, i, L.net.feed(i + 1))}`}</g>`);
+    const supplies = repeat(hw.psu.n, i => `<g data-port="${i ? 'B' : 'A'}" transform="translate(${4 + i * 52} 3)"><rect width="50" height="30" fill="#0c161d" stroke="#717d86"/>${missing.psu.includes(i + 1) ? '' : `<rect x="4" y="4" width="22" height="22" fill="url(#p-vents)"/><path d="M30 7h15v14H30z" fill="#050809" stroke="#ef8338"/>${led(38, 25, i, L.net.feed(i + 1))}`}</g>`);
     const label = uid ? '#4db6ff' : '#223e51';
     svg.innerHTML = `<defs>
       <linearGradient id="p-metal" x2=".8" y2="1"><stop stop-color="#475b68"/><stop offset=".48" stop-color="#34424c"/><stop offset="1" stop-color="#19262f"/></linearGradient>
@@ -113,7 +114,7 @@
         <rect width="268" height="210" fill="#0d524b" stroke="#889b9c" stroke-width="3"/>
         <g transform="${rear ? 'rotate(180 134 105)' : 'translate(0)'}">
           <path d="M12 14H255V199H12Z M20 23H247V146H20Z" fill="none" stroke="#82aba2"/>
-          <path d="M114 10H253V45H114Z" fill="#1f313c"/><text x="126" y="31" fill="#b5c3c6">${missing.riser.includes(1) ? 'PCIe · EMPTY' : 'PCIe · 10G SFP+'}</text>
+          <g data-part="Risers">${hw.riser.map(({ slot, card }) => `<g transform="translate(114 ${slot === 1 ? 9 : 30})"><rect width="139" height="18" fill="#1f313c"/><text x="5" y="13" fill="#b5c3c6">R${slot} · ${missing.riser.includes(slot) ? 'OUT' : card || 'Empty'}</text></g>`).join('')}</g>
           <path data-part="Power" d="M8 9h98v39H8Z" fill="#51606a"/><text data-part="Power" x="16" y="32" fill="#fff">${hw.psu.n - missing.psu.length} × CRPS</text>
           <g data-part="Memory">${dimms()}</g><g data-part="CPU">${sinks()}</g>${fans}
         </g>
@@ -131,7 +132,7 @@
         </g>
       </g>
       <g transform="translate(12 126)"><rect width="268" height="36" rx="3" fill="#223038" stroke="#8c989e"/>
-        ${rear ? `${supplies}<rect x="112" y="4" width="55" height="28" fill="url(#p-vents)"/>${repeat(5, i => `<g transform="translate(${172 + i * 18} 11)"><rect width="16" height="14" fill="#101a20" stroke="#99a6aa"/>${led(4, 3, i, i ? online && L.net.up(ports[i]) : L.bmc())}</g>`)}` : `${bays()}<rect x="8" y="32" width="44" height="12" rx="2" fill="#1a586a" stroke="#6598a5"/><text x="12" y="41" font-family="monospace" font-size="9" fill="#d6e7ea">ID TAG</text>
+        ${rear ? `${supplies}<rect x="112" y="4" width="55" height="28" fill="url(#p-vents)"/>${repeat(ports.length, i => `<g data-port="${ports[i]}" transform="translate(${172 + i * 18} 11)"><rect width="16" height="14" fill="#101a20" stroke="#99a6aa"/>${led(4, 3, i, i ? online && L.net.up(ports[i]) : L.bmc())}</g>`)}` : `${bays()}<rect x="8" y="32" width="44" height="12" rx="2" fill="#1a586a" stroke="#6598a5"/><text x="12" y="41" font-family="monospace" font-size="9" fill="#d6e7ea">ID TAG</text>
         <circle cx="230" cy="11" r="3" fill="${label}"/>${led(230, 23, 3)}<path d="M237 5v26" stroke="#53646a"/><path d="M252 9v8m-4-5a8 8 0 1 0 8 0" stroke="${online ? '#b0dd4d' : '#e39346'}" fill="none" stroke-width="2.4"/>`}
       </g>`;
     get('p-model').textContent = hw.board.model;
@@ -149,7 +150,7 @@
     const status = text + (post ? ' · ' + post : '');
     if (target.textContent !== status) target.textContent = status;
   }
-  const inspect = ['CPU', 'Memory', 'NVMe', 'Fans', 'Power', 'J29'];
+  const inspect = ['CPU', 'Memory', 'NVMe', 'Fans', 'Power', 'Risers', 'J29'];
   const bmc = ['Host', 'SEL', 'Network'];
   function button(parent, title, action, selected) {
     const btn = document.createElement('button');
@@ -157,13 +158,125 @@
     if (selected !== undefined) btn.setAttribute('aria-pressed', selected);
     btn.onclick = () => { if (active()) action(); };
     parent.append(btn);
+    return btn;
   }
+  const actions = root.querySelector('.pocket-actions');
+  const rearControls = document.createElement('div');
+  rearControls.id = 'pocket-rear';
+  rearControls.setAttribute('role', 'group');
+  rearControls.setAttribute('aria-label', 'Rear connectors');
+  for (const port of ['A', 'B', ...ports]) {
+    button(rearControls, port.length === 1 ? 'AC ' + port : port, () => L.rear(port));
+  }
+  actions.before(rearControls);
+  for (const [name, title] of [['bios', 'BIOS Setup'], ['terminal', 'Terminal']]) {
+    button(actions, title, () => select(panel === name ? '' : name)).id = 'pocket-' + name;
+  }
+  function setup(info, line) {
+    line(`${hw.fw.bios_vendor} · ${hw.fw.bios}`);
+    if (!online) return line('Power on to enter BIOS Setup.');
+    const locked = !!settings().adminPw;
+    if (locked) line('Administrator lock · use desktop Setup to edit.');
+    function setting(title, value, options) {
+      const label = document.createElement('label');
+      const control = document.createElement('select');
+      label.textContent = title;
+      control.setAttribute('aria-label', title);
+      for (const choice of options) control.add(new Option(choice, choice));
+      control.value = value;
+      control.disabled = locked;
+      label.append(control);
+      info.append(label);
+      return control;
+    }
+    const mode = setting('Boot mode', nv.mode, choices.mode);
+    const pxe = setting('PXE', nv.pxe, ['Enabled', 'Disabled']);
+    button(info, 'Inventory', () => line(L.inspect('bios')));
+    button(info, 'Save', () => {
+      if (settings().adminPw) return render();
+      const changed = L.bios({ mode: mode.value, pxe: pxe.value });
+      line(changed ? 'Saved · power cycle to boot with these settings.' : 'No changes.');
+    }).disabled = locked;
+  }
+  let stressTimer;
+  const terminal = document.createElement('form');
+  terminal.id = 'pocket-shell';
+  terminal.autocomplete = 'off';
+  terminal.innerHTML = '<pre role="status"></pre><input id="pocket-command" aria-label="Terminal command" placeholder="$ help" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="160"><button>Run</button>';
+  get('pocket-tools').append(terminal);
+  const command = get('pocket-command');
+  const output = terminal.querySelector('pre');
+  const help = ['ls -a · cat FILE · fru · journalctl', 'cat /proc/mdstat', 'mdadm --detail /dev/md0', 'nvme smart-log /dev/nvme5n1', 'stress-ng --cpu 0 --timeout 20s', 'ethtool -m sfp0 · dig bmc.cd93.test'].join('\n');
+  function execute(input) {
+    const [cmd, ...args] = input.trim().split(/\s+/);
+    const arg = args.join(' ');
+    if (!L.raid.bootable() && (cmd === 'ls' || (cmd === 'cat' && arg !== '/proc/mdstat'))) return 'Home volume unavailable · check /proc/mdstat.';
+    if (cmd === 'ls' && ['', '-a', '-la'].includes(arg)) {
+      return Object.keys(L.discoveries.files()).filter(name => arg || !name.startsWith('.')).join('  ');
+    }
+    if (cmd === 'cat') {
+      if (arg === '/proc/mdstat') return L.raid.mdstat().join('\n');
+      const file = arg.replace(/^(?:~|\.|\/home\/cosmdandy)\//, '');
+      return L.discoveries.read(file).join('\n') || 'No such service file.';
+    }
+    if (cmd === 'mdadm') return L.raid.mdadm(args).join('\n');
+    if (cmd === 'nvme') {
+      const match = /^smart-log \/dev\/nvme(\d+)(?:n1)?$/.exec(arg);
+      if (!match) return 'Usage: nvme smart-log /dev/nvme5n1';
+      const id = Number(match[1]);
+      if (!slots.disk.includes(id) || missing.disk.includes(id)) return 'Drive unavailable.';
+      const d = L.raid.drive(id);
+      L.emit('smart', { id, serial: d.serial });
+      return `Bay ${id} · ${d.serial}\nCritical warning: ${d.failed ? 'yes' : 'no'}\nLife remaining: ${d.life}%\nPower-on hours: ${d.power_on_hours}\nUnsafe shutdowns: ${d.unsafe_shutdowns}`;
+    }
+    if (cmd === 'stress-ng') {
+      const seconds = Number(/^--cpu 0 --timeout (\d+)s$/.exec(arg)?.[1]);
+      if (!seconds || seconds > 3600) return 'Usage: stress-ng --cpu 0 --timeout 20s (1–3600s)';
+      if (loaded) return 'CPU load already running.';
+      load(true);
+      stressTimer = setTimeout(() => {
+        if (active() && loaded) load(false);
+      }, seconds * 1000);
+      return `CPU load started for ${seconds}s.`;
+    }
+    if (cmd === 'ethtool') {
+      const name = args.at(-1);
+      if (!ports.includes(name) || !(args.length === 1 || (args.length === 2 && ['-m', '-S'].includes(args[0])))) return 'Usage: ethtool [-m|-S] sfp0';
+      if (args[0] === '-m' && !L.net.module(name)) return 'No optical module.';
+      L.net.inspect(name);
+      const rx = L.net.module(name) ? `\nRX: ${L.net.rx(name).toFixed(2)} dBm` : '';
+      return `${name} · Link detected: ${L.net.up(name) ? 'yes' : 'no'}${rx}\nCRC: ${L.net.crc(name)} · Loss: ${L.net.loss(name)}%`;
+    }
+    if (cmd === 'fru' && !arg) return L.inspect('os');
+    if (cmd === 'dig') {
+      if (!/^bmc\.cd93\.test\.?$/i.test(arg)) return 'Usage: dig bmc.cd93.test';
+      if (!L.bmc()) return 'Management link unavailable.';
+      award('dns');
+      return `bmc.cd93.test. IN A ${hw.fw.ip}`;
+    }
+    if (cmd === 'journalctl') {
+      const count = /^-n (\d+)$/.exec(arg)?.[1];
+      return L.journal.events().filter(e => e.message).slice(0, Number(count || 20)).reverse().map(e => `${new Date(e.at).toLocaleTimeString()} ${e.message}`).join('\n') || 'No events.';
+    }
+    return help;
+  }
+  terminal.onsubmit = e => {
+    e.preventDefault();
+    if (!active() || panel !== 'terminal' || !host().running) return;
+    const input = command.value;
+    command.value = '';
+    output.textContent = execute(input);
+    output.scrollTop = 0;
+  };
   function render() {
-    root.classList.toggle('opened', panel === 'inspect');
+    root.classList.toggle('opened', lid);
     get('inspect').setAttribute('aria-expanded', panel === 'inspect');
     get('pocket-bmc').setAttribute('aria-expanded', panel === 'bmc');
     get('inspect').textContent = panel === 'inspect' ? 'Close lid' : 'Inspect';
+    get('pocket-bios').setAttribute('aria-expanded', panel === 'bios');
+    get('pocket-terminal').setAttribute('aria-expanded', panel === 'terminal');
     get('pocket-tools').hidden = !panel;
+    terminal.hidden = panel !== 'terminal';
     if (!panel) return;
     const tabs = get('parts');
     const info = get('part-info');
@@ -171,7 +284,15 @@
     const action = [...info.children].indexOf(document.activeElement);
     tabs.replaceChildren();
     info.replaceChildren();
-    for (const name of panel === 'inspect' ? inspect : bmc) {
+    tabs.hidden = !['inspect', 'bmc'].includes(panel);
+    info.hidden = panel === 'terminal';
+    if (panel === 'terminal') {
+      command.disabled = terminal.querySelector('button').disabled = !host().running;
+      if (command.disabled) output.textContent = 'Terminal unavailable · boot the host first.';
+      else if (!output.textContent) output.textContent = help;
+      return;
+    }
+    for (const name of panel === 'inspect' ? inspect : panel === 'bmc' ? bmc : []) {
       button(tabs, name, () => {
         part = name;
         render();
@@ -188,9 +309,10 @@
     };
     if (panel === 'bmc' && !L.bmc()) {
       line(standby ? 'BMC disconnected · check management link' : 'BMC offline · restore AC');
-      button(info, 'Rear I/O', () => L.open('network'));
+      line('Turn the chassis to inspect the rear connectors.');
       return;
     }
+    if (panel === 'bios') setup(info, line);
     function service(kind, id, label) {
       button(info, (missing[kind].includes(id) ? 'Insert ' : 'Remove ') + label, () => L.part(kind, id));
     }
@@ -198,12 +320,20 @@
       const n = hw.cpu.n - missing.cpu.length;
       line(`${n} × ${hw.cpu.model} · ${hw.cpu.socket} · ${hw.cpu.cores * n} cores`);
       if (missing.sink.length) line('Heatsinks out: ' + missing.sink.join(', '));
-      button(info, 'Host controls', () => L.open('host'));
+      line('Remove the heatsink first. Live CPU or DIMM removal halts the host.');
+      for (const id of slots.cpu) {
+        if (!missing.cpu.includes(id)) service('sink', id, `heatsink ${id}`);
+        if (missing.sink.includes(id)) service('cpu', id, `CPU ${id}`);
+      }
     }
     if (part === 'Memory') {
       line(`${hw.dimm.slots - missing.dimm.length} × ${hw.dimm.size_gb} GB ${hw.dimm.kind} · ${hw.dimm.speed} MT/s`);
       if (missing.dimm.length) line('Empty: ' + missing.dimm.join(', '));
-      button(info, 'Host controls', () => L.open('host'));
+      if (online) line('Live DIMM removal halts the host.');
+      for (const id of slots.dimm) service('dimm', id, `DIMM ${id}`);
+    }
+    if (part === 'Risers') {
+      for (const { slot, card } of hw.riser) service('riser', slot, `riser ${slot} · ${card || 'empty'}`);
     }
     if (part === 'NVMe') {
       line(`md0 · ${L.raid.state()} · ${drives.length - missing.disk.length} drives`);
@@ -212,8 +342,14 @@
         const d = L.raid.drive(id);
         const status = missing.disk.includes(id) ? 'empty' : d.failed ? 'failed' : d.life + '% life';
         service('disk', id, `bay ${id} · ${status}`);
+        if (missing.disk.includes(id)) {
+          line(`Carrier ${id} · ${d.serial}`);
+          button(info, `Fit replacement SSD · bay ${id}`, () => {
+            if (!L.raid.replace(id)) line('Keep this drive. The array needs it to recover.');
+          });
+        }
       }
-      button(info, 'Storage / SMART', () => L.open('storage'));
+      line('Read SMART and manage md0 in Terminal.');
     }
     if (part === 'Fans') {
       line(`${hw.fan.n - missing.fan.length} of ${hw.fan.n} fans · ${host().rpm} RPM`);
@@ -223,7 +359,7 @@
       line(`${L.ac(host())} live × ${hw.psu.watt} W · ${L.ac(host()) === 2 ? 'Redundant' : 'No redundancy'}`);
       line('Hold front power for 2 seconds to force off.');
       for (const id of slots.psu) service('psu', id, `PSU ${id}`);
-      button(info, 'Rear I/O', () => L.open('network'));
+      if (!rear) button(info, 'Rear I/O', turn);
     }
     if (part === 'J29') {
       line(`J29 · ${backup ? '2–3 BACKUP' : '1–2 PRIMARY'}`);
@@ -243,14 +379,14 @@
         if (!online && L.bmc()) L.power(true, 'bmc');
       });
       button(info, 'Inventory', () => { if (L.bmc()) line(L.inspect('bmc')); });
-      button(info, 'Host controls', () => L.open('host'));
+      button(info, 'Logbook', () => L.management());
       button(info, 'Identify', () => { uid = !uid; rear = false; draw(); render(); }, uid);
     }
     if (part === 'SEL') {
       L.journal.events().filter(e => e.message).slice(0, 6).forEach(e => line(e.message));
       line(`Bay 5 installed · ${rma.serial} · RMA closed`);
       line('Bay 4 retired');
-      button(info, 'Logbook', () => L.open('journal'));
+      button(info, 'Logbook', () => L.management());
     }
     if (part === 'Network') {
       line(ports.map(name => `${name} ${L.net.up(name) ? 'up' : 'down'}`).join(' · '));
@@ -259,7 +395,6 @@
         info.querySelector('button').textContent = `A · ${hw.fw.ip}`;
         award('dns');
       });
-      button(info, 'Rear I/O', () => L.open('network'));
     }
     (tabs.children[focus] || info.children[action])?.focus({ preventScroll: true });
   }
@@ -319,6 +454,8 @@
       release();
     }
     online = on;
+    command.value = output.textContent = '';
+    clearTimeout(stressTimer);
     failed = loaded = false;
     swaps.clear();
     post = '';
@@ -336,6 +473,7 @@
   }
   function load(on) {
     if (!active() || (on && !host().running)) return false;
+    if (!on) clearTimeout(stressTimer);
     loaded = !!on;
     L.emit('load', { on: loaded });
     readings();
@@ -371,17 +509,19 @@
     if (!host().running) {
       redundantSwap = null;
       swaps.clear();
+      clearTimeout(stressTimer);
       loaded = false;
     }
     draw();
     render();
   }
-  function select(name) {
+  function select(name, component = 'CPU') {
     if (!active()) return;
-    if (lid !== (name === 'inspect')) L.part('lid', 0);
+    if ((name === 'inspect' && !lid) || (!name && panel === 'inspect' && lid)) L.part('lid', 0);
     panel = name;
-    part = panel === 'inspect' ? 'CPU' : 'Host';
+    part = panel === 'inspect' ? component : panel === 'bmc' ? 'Host' : '';
     render();
+    if (name === 'terminal') command.focus({ preventScroll: true });
   }
   function tag(open) {
     get('pocket-tag').setAttribute('aria-expanded', open);
@@ -439,21 +579,29 @@
   machine.onpointercancel = () => { origin = null; };
   machine.onpointerup = e => {
     if (!active() || e.pointerId !== origin?.pointerId) return;
-    const hit = origin.target.closest('[data-part]');
+    const hit = origin.target.closest('[data-part], [data-port]');
     const dx = e.clientX - origin.clientX, dy = e.clientY - origin.clientY;
     origin = null;
     if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 34) turn();
     else if (dy < -32) select('inspect');
     else if (dy > 32) select('');
     else if (Math.hypot(dx, dy) < 8) {
-      if (panel === 'inspect' && hit) { part = hit.dataset.part; render(); }
+      if (rear && hit?.dataset.port) L.rear(hit.dataset.port);
+      else if (hit?.dataset.part) select('inspect', hit.dataset.part);
       else get('inspect').click();
     }
   };
   desktop.addEventListener('change', () => {
     release();
     origin = null;
-    if (desktop.matches) document.getElementById('first-board')?.close();
+    if (desktop.matches) {
+      document.getElementById('first-board')?.close();
+      command.value = output.textContent = '';
+      if (loaded) L.emit('load', { on: false });
+      clearTimeout(stressTimer);
+      stressTimer = null;
+      loaded = false;
+    }
     root.hidden = desktop.matches;
   });
   L.on('ready', () => {
@@ -477,12 +625,14 @@
   });
   function resume(h) {
     online = h.powered;
-    loaded = !!h.load;
+    loaded = false;
     failed = false;
     lid = !!h.lid;
+    panel = lid ? 'inspect' : '';
+    part = lid ? 'CPU' : '';
     for (const k of Object.keys(missing)) missing[k] = slots[k].filter(id => Array.isArray(h.missing[k]) && h.missing[k].includes(id));
     swaps.clear();
     post = '';
   }
-  L.connect('mobile', { restore: resume, host, part: toggle, power, load, bios, inspect: inventory, sync });
+  L.connect('mobile', { restore: resume, host, part: toggle, power, bios, inspect: inventory, sync });
 })();

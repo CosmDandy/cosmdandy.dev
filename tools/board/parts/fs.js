@@ -384,17 +384,18 @@
 
   // ── /var/log ─────────────────────────────────────────────────────────
   function fsVarMessages() {
-    return function () {
-      const kids = Array.from(activeShell.log.children);
-      if (!kids.length) return [{ t: 'messages: пусто · лог обнулили командой clear', c: 'muted' }];
-      return kids.map(function (el, i) {
-        const cls = el.className || '';
-        const sev = cls === 'err' ? 'err' : cls === 'warn' ? 'warning' : 'info';
-        const stamp = 'Jul 31 00:' + String(i % 60).padStart(2, '0') + ':00';
-        return { t: stamp + ' cd93 board[1]: <' + sev + '> ' + el.textContent, c: cls };
-      });
-    };
+    return L.journal.events().reverse().map(e => ({
+      t: new Date(e.at).toISOString() + ' cd93 ' + e.type + ': ' + e.message, c: e.level || ''
+    }));
   }
+  cmd({
+    name: 'journalctl', group: 'SYSTEM', brief: 'Read the persistent system journal', needs: 'power', usage: 'journalctl [-n COUNT]',
+    run: function ({ args }) {
+      if (!args.length) return fsVarMessages();
+      if (args.length === 2 && args[0] === '-n' && /^[1-9]\d*$/.test(args[1])) return fsVarMessages().slice(-Number(args[1]));
+      return [{ t: 'Usage: journalctl [-n COUNT]', c: 'warn' }];
+    }
+  });
 
   function fsVarDmesg(ctx) {
     return function () {
@@ -509,7 +510,7 @@
       }),
       dev: fsDir(fsDevEntries(ctx)),
       etc: fsDir(fsEtcEntries(ctx)),
-      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages()), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
+      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
       home: fsDir({ cosmdandy: fsDir(fsHomeEntries(), { owner: 'cosmdandy', group: 'cosmdandy' }) }),
     });
   }

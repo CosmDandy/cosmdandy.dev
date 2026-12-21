@@ -87,7 +87,6 @@
     if (!state.powered) return;
     if (screenOpen()) closeCrt();
     postCtl = null;
-    labLoad = false;
     cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.

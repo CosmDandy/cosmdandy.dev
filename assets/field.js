@@ -176,6 +176,7 @@
       const unlocked = earned.has(id);
       const secret = name === 'Secrets' && !unlocked;
       const row = document.createElement('li');
+      if (!secret) row.dataset.badge = id;
       row.hidden = filter.selectedIndex > 0 && name !== filter.value;
       row.classList.toggle('unlocked', unlocked);
       const meta = document.createElement('small');
@@ -191,9 +192,15 @@
       row.append(icon(secret ? null : id), meta, heading);
       if (!secret) row.append(hint);
       if (id === 'senior') row.append(' ' + progress(engineering));
+      const report = unlocked && L.caseReport(id);
+      if (report) row.append(report);
       return row;
     }));
   }
+  L.on('case-change', ({ id }) => {
+    const report = list.querySelector(`[data-case="${id}"]`);
+    if (report) report.replaceWith(L.caseReport(report.parentElement.dataset.badge));
+  });
   function read() {
     try {
       for (const id of ids) if (localStorage.getItem(key(id))) earned.add(id);

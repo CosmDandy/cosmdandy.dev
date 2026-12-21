@@ -1,0 +1,42 @@
+#pocket-rear:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+#pocket-rear button { flex: 1 0 22%; padding: 0 4px; }
+#pocket #parts[hidden] { display: none; }
+#pocket #parts { grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); }
+#pocket #parts button { padding-inline: 3px; }
+#part-info { overflow-wrap: anywhere; }
+#part-info label { display: flex; align-items: center; justify-content: space-between; margin-block: 8px; }
+#part-info select, #pocket-command {
+  font: 1rem monospace;
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--inv-line);
+  border-radius: 6px;
+  padding-inline: 8px;
+}
+#part-info select { min-width: 50%; }
+#pocket-shell:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+#pocket-shell pre {
+  grid-column: 1 / -1;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32vh;
+  overflow: auto;
+  padding: 10px;
+  margin: 0;
+  border-block: 1px solid var(--inv-line);
+  font: .8rem/1.5 monospace;
+}
+#pocket-command { min-width: 0; }
+#pocket :disabled { opacity: .6; }

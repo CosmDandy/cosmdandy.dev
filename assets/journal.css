@@ -1,22 +1,48 @@
-#lab [data-panel="journal"] {
+#management {
+  margin: auto;
+  width: min(94vw, 560px);
+  max-width: none;
+  max-height: 90dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #405b63;
+  border-radius: 9px;
+  background: #0a191e;
+  color: #c4d7da;
+  font: 13px/1.5 ui-monospace, monospace;
+  text-align: left;
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
 }
-#lab [data-panel="journal"] summary {
+#management[open] { display: flex; flex-direction: column; }
+#management::backdrop { background: #021015c9; }
+#management header, #management .commands { display: flex; align-items: center; gap: 8px; }
+#management .commands { flex-wrap: wrap; }
+#management header { background: #142a32; justify-content: space-between; padding: 8px 14px; }
+#management h2, #management h3 { font: 600 16px/1.4 Inter, sans-serif; color: #effdfc; }
+#management h2 small { display: block; font: 12px/1.4 ui-monospace, monospace; color: #a4bdc4; }
+#management header button { font-size: 22px; min-width: 44px; }
+#management section { padding: 0 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
+#management button {
+  border: 1px solid #426169;
+  background: #132d35;
+  padding: 5px 10px;
+  min-height: 44px;
+  border-radius: 5px;
+  font: inherit;
+  color: #e4f4f3;
   cursor: pointer;
-  padding: 6px 0;
 }
-#lab [data-panel="journal"] .journal-hours {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
-  gap: 8px;
-}
-#lab [data-panel="journal"] .journal-hours small {
-  display: block;
-}
-#lab [data-panel="journal"] .journal-trends svg {
-  display: block;
-  width: 100%;
-  height: 52px;
-  background: repeating-linear-gradient(#92d9de1c 0 1px, transparent 1px 13px), #001925;
-}
+#management button:hover:not(:disabled) { border-color: #3ab4a9; }
+#management button:disabled { opacity: .48; cursor: default; }
+#management :focus-visible { outline: 2px solid #a1e2d9; outline-offset: 1px; }
+#management p, #management h3, #management pre { margin: 10px 0; }
+#management pre { white-space: pre-wrap; font: inherit; }
+#management .status { color: #70ebd1; }
+#management .warning { color: #ffc474; }
+#management details { border-top: 1px solid #274048; }
+#management summary { cursor: pointer; padding: 12px 0; }
+#management .journal-hours { display: grid; grid-template-columns: repeat(auto-fit, minmax(9em, 1fr)); gap: 8px; }
+#management .journal-hours small { display: block; }
+#management .journal-trends { margin-bottom: 16px; }
+#management .journal-trends svg { display: block; width: 100%; height: 52px; background: repeating-linear-gradient(#92d9de1c 0 1px, transparent 1px 13px), #001925; }

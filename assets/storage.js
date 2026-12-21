@@ -63,7 +63,6 @@
     const status = state();
     L.emit('raid', { state: status, level: status === 'failed' ? 'err' : status === 'degraded' ? 'warn' : undefined,
       message: `md0: ${action} · ${status}` });
-    L.refresh();
   }
   function detach(id) {
     disk(id).detached = true;
@@ -98,7 +97,7 @@
     save();
   });
   function replace(id) {
-    if (!absent(id) || (members.includes(id) && !disk(id).stale && count() < 3)) return;
+    if (!bays.includes(id) || !absent(id) || (members.includes(id) && !disk(id).stale && count() < 3)) return false;
     const old = drive(id).serial;
     const d = fresh(disk(id).generation + 1);
     d.detached = true;
@@ -108,11 +107,7 @@
     const serial = drive(id).serial;
     L.emit('replace', { kind: 'disk', id, old, serial, message: `Bay ${id}: replaced ${old} with ${serial}` });
     changed(`new drive in carrier ${id}`);
-  }
-  function mediaFault(id) {
-    if (!running() || absent(id) || disk(id).failed || count() !== 4) return;
-    disk(id).failed = disk(id).stale = true;
-    changed(`bay ${id} SMART critical warning · media failure`);
+    return true;
   }
   function role(id) {
     if (disk(id).failed) return 'faulty';
@@ -138,12 +133,6 @@
     j.progress += Math.min(dt, 2) / (30 + 30 * host.load);
     if (j.progress < 1 - 1e-10) {
       save();
-      const p = document.querySelector('#lab [data-panel="storage"] [data-recovery]');
-      if (p) {
-        p.textContent = progressText();
-        const table = document.querySelector('#lab [data-panel="storage"] pre');
-        if (table) table.textContent = detail().join('\n');
-      }
       return;
     }
     members[j.slot] = j.id;
@@ -223,61 +212,5 @@
     const id = bays.find(id => device(id) === a[2]);
     return ['mdadm: ' + (id === undefined ? 'unknown device' : manage(op, id))];
   }
-  L.raid = { state, bootable: () => count() >= 3, factor, drive, mdadm, mdstat };
-
-  let selected = null;
-  L.panel('storage', 'Storage', root => {
-    const status = state();
-    root.append(L.el('h3', `md0 · RAID 5 · ${status}`, status === 'clean' ? 'lab-ok' : 'lab-warn'),
-      L.el('p', `${count()}/4 in sync · ${Math.round(factor() * 100)}% IOPS · replicated boot metadata`));
-    if (data.job) {
-      const progress = L.el('p', progressText());
-      progress.dataset.recovery = '';
-      root.append(progress);
-    }
-    const help = {
-      clean: 'Standby spares are assigned manually. Simulate a media fault or pull a member to practice recovery.',
-      degraded: 'No redundancy. Reinsert a current member or rebuild onto a healthy disk. Replace failed media in the removed carrier.',
-      rebuilding: 'Keep all source drives connected. Host load slows recovery; stopping the host pauses it.',
-      failed: 'Volume offline. Return the last in-sync disk first. Do not replace it. Stale copies cannot restore quorum.'
-    };
-    root.append(L.el('p', help[status] + (!running() ? ' Start the host for SMART and reconstruction.' : '')));
-    for (const id of bays) {
-      const d = disk(id);
-      const info = drive(id);
-      const out = absent(id);
-      const member = members.includes(id);
-      const card = L.el('section', '', 'lab-card');
-      const row = L.el('div', '', 'lab-row');
-      const label = d.detached ? (out ? 'out' : 'offline') + ' · ' +
-        (d.failed ? 'faulty' : d.stale ? 'stale' : member ? 'in sync' : 'spare') : role(id);
-      card.append(L.el('h4', `Bay ${id} · ${label}`, d.failed || d.stale || out ? 'lab-warn' : ''),
-        L.el('p', info.serial), row);
-      row.append(L.button(out ? 'Insert' : 'Pull', () => L.part('disk', id)));
-      if (out) {
-        if ((!member || d.stale || count() >= 3) && (!d.generation || d.failed || d.stale || info.power_on_hours)) {
-          row.append(L.button('Fit new SSD', () => replace(id)));
-        }
-      } else {
-        if (running()) row.append(L.button('SMART', () => {
-          selected = info.serial;
-          L.emit('smart', { id, serial: info.serial });
-          L.refresh();
-        }));
-        if (member && d.detached && !d.stale && !d.failed) {
-          row.append(L.button('Reattach', () => manage('add', id)));
-        } else if (running() && !d.failed && status === 'degraded' && (!member || !current(id))) {
-          row.append(L.button('Rebuild here', () => manage('add', id)));
-        } else if (running() && !member && status === 'clean' && (d.stale || d.detached) && !d.failed) {
-          row.append(L.button('Assign spare', () => manage('add', id)));
-        }
-        if (running() && !d.failed && status === 'clean') row.append(L.button('Simulate failure', () => mediaFault(id)));
-        if (running() && selected === info.serial) card.append(
-          L.el('p', info.failed ? 'SMART FAILED · media error' : 'SMART PASSED', info.failed ? 'lab-warn' : 'lab-ok'),
-          L.el('small', `${info.life}% life remaining · ${info.power_on_hours} h · ${info.unsafe_shutdowns} unsafe shutdowns`));
-      }
-      root.append(card);
-    }
-    root.append(L.el('h4', 'mdadm --detail /dev/md0'), L.el('pre', detail().join('\n')));
-  });
+  L.raid = { state, bootable: () => count() >= 3, factor, drive, mdadm, mdstat, replace };
 })();

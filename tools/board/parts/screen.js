@@ -128,7 +128,7 @@
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
   // она поднята, клавиши принадлежат ей одной.
   document.addEventListener('keydown', function (e) {
-    if (!crtOpen || !wide.matches) return;
+    if (!crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     if (overlay) { handleOverlayKey(e); return; }
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
@@ -148,7 +148,7 @@
   // внутри F1 показывает помощь. F11 — выбор устройства загрузки, как на
   // живой машине, и F12 рядом, потому что половина вендоров вешает его туда.
   document.addEventListener('keydown', function (e) {
-    if (crtOpen || !wide.matches) return;
+    if (crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     // Клавишу, которой экран только что закрыли, второй раз не разбираем.
     // Оба обработчика висят на document в фазе перехвата и получают ОДНО и то
     // же нажатие: Enter на «Yes» в подтверждении закрывает Setup — и тут же
@@ -1424,6 +1424,7 @@
   }
 
   function openSetup() {
+    if (state.powered) labInventory('bios');
     nvDraft = cloneNv(nv);
     editField = null;
     menuPath = [];

@@ -574,7 +574,7 @@
   function stopStress(shell, reason) {
     clearTimeout(shell.stress.timer);
     shell.stress = null;
-    if (!labLoad && !shells.some(s => s.stress)) L.emit('load', { on: false });
+    if (!shells.some(s => s.stress)) L.emit('load', { on: false });
     shell.prompt.readOnly = false;
     shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
     line('stress-ng: ' + reason, 'muted', shell.log);

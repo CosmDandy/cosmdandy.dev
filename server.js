@@ -25,7 +25,7 @@
   // the DOM (what is in place right now) and from NVRAM (how it is
   // configured). There must be no literals in the commands.
   const L = window.lab;
-  let labLoad = false, desktopActive = false;
+  let desktopActive = false;
   let HW = {};
   try { HW = JSON.parse(document.getElementById('rig-spec').textContent); } catch (e) {}
 
@@ -1173,6 +1173,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const part = accessTarget(e);
+      if (part && !drag?.moved) return placeHint({ text: part.getAttribute('aria-label') }, e.clientX, e.clientY);
       const control = e.target.closest('.service-control');
       if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
@@ -1498,7 +1500,6 @@
     if (!state.powered) return;
     if (screenOpen()) closeCrt();
     postCtl = null;
-    labLoad = false;
     cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
@@ -1959,8 +1960,9 @@
     sfx('click');
     serviceTools.inert = !on || screenOpen();
     syncServiceControls();
+    syncAccess();
     if (on && !rig.classList.contains('zoom')) startTerminals();
-    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
+    line(on ? 'service mode engaged · click a network jack for rear cables · bmc for management · help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
     if (on) return;
     gesture = null;
@@ -2150,7 +2152,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || contactCard.open) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
@@ -2230,6 +2232,7 @@
         line('unlatched: ' + el.dataset.unit + ' · защёлка каддика ' + n, 'muted');
       } else if (!el.classList.contains('pulled') && !el.dataset.stowing) {
         el.classList.add('pulled');
+        if (!blank) line('Click the exposed SSD to replace it, or the handle to reinsert it.', 'muted');
         line(blank ? 'removed: заглушка отсека ' + n : 'removed: ' + el.dataset.unit, 'warn');
       } else if (el.classList.contains('pulled')) {
         // Ставится каддик теми же двумя движениями, только в обратном порядке:
@@ -2320,6 +2323,12 @@
   // machine apart.
   chassis.addEventListener('click', function (e) {
     if (rig.classList.contains('service')) {
+      const part = accessTarget(e);
+      if (part) {
+        e.preventDefault();
+        hideLinkHint();
+        return access.get(part)();
+      }
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
@@ -2946,7 +2955,7 @@
   function stopStress(shell, reason) {
     clearTimeout(shell.stress.timer);
     shell.stress = null;
-    if (!labLoad && !shells.some(s => s.stress)) L.emit('load', { on: false });
+    if (!shells.some(s => s.stress)) L.emit('load', { on: false });
     shell.prompt.readOnly = false;
     shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
     line('stress-ng: ' + reason, 'muted', shell.log);
@@ -3142,7 +3151,11 @@
   }
 
   function pickView() {
-    if (!wide.matches) setZoom(false, true);
+    if (!wide.matches) {
+      setZoom(false, true);
+      for (const shell of shells) if (shell.stress) stopStress(shell, 'session suspended');
+      updateThermal(false);
+    }
     setView(wide.matches ? 'rig' : 'card');
     if (screenOpen()) shadow(wide.matches);
   }
@@ -3502,8 +3515,7 @@
   const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
 
   function updateThermal(on) {
-    if (!on) labLoad = false;
-    if (!labLoad && !thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    if (!thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
     const now = performance.now();
     const nv = nvBag();
     const { threads, spec } = cpuState(nv);
@@ -3522,11 +3534,11 @@
         thermal.workers += shell.stress.workers;
       }
     }
-    thermal.load = threads && on ? labLoad ? 1 : Math.min(1, thermal.workers / threads) : 0;
+    thermal.load = threads && on ? Math.min(1, thermal.workers / threads) : 0;
     for (const { stress } of shells) {
       if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
     }
-    if (!on || (!labLoad && !thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
       thermal.heat = thermal.fan = 0;
     }
     updateFanSpeed(nv);
@@ -3651,6 +3663,10 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  cmd({
+    name: 'bmc', group: 'SYSTEM', brief: 'Connect to the management controller', usage: 'bmc', sink: true,
+    run: function () { L.management(); return []; }
+  });
   const rma = {
     opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
     replacement: HW.bay.find(b => b.bay === 5).serial,
@@ -3903,7 +3919,8 @@
     name: 'fru', group: 'ЖЕЛЕЗО', brief: 'паспорт машины', usage: 'fru',
     run: function () {
       const d = dimmState();
-      const disks = HW.bay.filter(function (b) { return !b.filler; });
+      if (desktopHost().running) labInventory('os');
+      const disks = HW.bay.filter(b => !b.filler && !fsBayPulled(b.bay));
       return [
         { t: 'Manufacturer   : ' + HW.board.vendor },
         { t: 'Product Name   : ' + HW.board.model + ' · ' + HW.board.form },
@@ -3922,15 +3939,15 @@
         // На процессор, и это сказано прямо. Строка status печатает то же
         // число, умноженное на сокеты, и, пока обе молчали о том, что считают,
         // машина выглядела спорящей сама с собой: 192c здесь и 384c там.
-        { t: 'CPU            : ' + HW.cpu.n + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
+        { t: 'CPU            : ' + cpuState(nv).sockets + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
              + ' · ' + HW.cpu.cores + 'c/' + HW.cpu.threads + 't на сокет' },
-        { t: 'Memory         : ' + d.total + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
-             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.total * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
+        { t: 'Memory         : ' + d.in + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
+             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.in * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
         { t: 'Storage        : ' + disks.length + '× NVMe (' + disks.filter(function (b) {
             return b.kind === 'Optane'; }).length + '× Optane)' },
         { t: 'Network        : ' + HW.ports.sfp + ' · ' + HW.ports.eth + ' · ' + HW.ports.mgmt },
-        { t: 'Power          : ' + HW.psu.n + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
-        { t: 'Cooling        : ' + HW.fan.n + '× ' + HW.fan.model },
+        { t: 'Power          : ' + (HW.psu.n - counts('.psu.pulled')) + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
+        { t: 'Cooling        : ' + (HW.fan.n - counts('.fan.pulled')) + '× ' + HW.fan.model },
       ];
     },
   });
@@ -4432,17 +4449,18 @@
 
   // ── /var/log ─────────────────────────────────────────────────────────
   function fsVarMessages() {
-    return function () {
-      const kids = Array.from(activeShell.log.children);
-      if (!kids.length) return [{ t: 'messages: пусто · лог обнулили командой clear', c: 'muted' }];
-      return kids.map(function (el, i) {
-        const cls = el.className || '';
-        const sev = cls === 'err' ? 'err' : cls === 'warn' ? 'warning' : 'info';
-        const stamp = 'Jul 31 00:' + String(i % 60).padStart(2, '0') + ':00';
-        return { t: stamp + ' cd93 board[1]: <' + sev + '> ' + el.textContent, c: cls };
-      });
-    };
+    return L.journal.events().reverse().map(e => ({
+      t: new Date(e.at).toISOString() + ' cd93 ' + e.type + ': ' + e.message, c: e.level || ''
+    }));
   }
+  cmd({
+    name: 'journalctl', group: 'SYSTEM', brief: 'Read the persistent system journal', needs: 'power', usage: 'journalctl [-n COUNT]',
+    run: function ({ args }) {
+      if (!args.length) return fsVarMessages();
+      if (args.length === 2 && args[0] === '-n' && /^[1-9]\d*$/.test(args[1])) return fsVarMessages().slice(-Number(args[1]));
+      return [{ t: 'Usage: journalctl [-n COUNT]', c: 'warn' }];
+    }
+  });
 
   function fsVarDmesg(ctx) {
     return function () {
@@ -4557,7 +4575,7 @@
       }),
       dev: fsDir(fsDevEntries(ctx)),
       etc: fsDir(fsEtcEntries(ctx)),
-      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages()), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
+      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
       home: fsDir({ cosmdandy: fsDir(fsHomeEntries(), { owner: 'cosmdandy', group: 'cosmdandy' }) }),
     });
   }
@@ -5260,7 +5278,7 @@
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
   // она поднята, клавиши принадлежат ей одной.
   document.addEventListener('keydown', function (e) {
-    if (!crtOpen || !wide.matches) return;
+    if (!crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     if (overlay) { handleOverlayKey(e); return; }
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
@@ -5280,7 +5298,7 @@
   // внутри F1 показывает помощь. F11 — выбор устройства загрузки, как на
   // живой машине, и F12 рядом, потому что половина вендоров вешает его туда.
   document.addEventListener('keydown', function (e) {
-    if (crtOpen || !wide.matches) return;
+    if (crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     // Клавишу, которой экран только что закрыли, второй раз не разбираем.
     // Оба обработчика висят на document в фазе перехвата и получают ОДНО и то
     // же нажатие: Enter на «Yes» в подтверждении закрывает Setup — и тут же
@@ -6556,6 +6574,7 @@
   }
 
   function openSetup() {
+    if (state.powered) labInventory('bios');
     nvDraft = cloneNv(nv);
     editField = null;
     menuPath = [];
@@ -6886,6 +6905,7 @@
     rig.classList.toggle('lid-off', off);
     const moved = state.lid !== off;
     state.lid = off; save();
+    if (desktopActive) syncAccess();
     if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
   }
@@ -6995,16 +7015,44 @@
       }
     }
   }
-  function desktopPart(kind, id) {
-    if (kind === 'lid') return setLid(!state.lid);
-    const slot = socketsLab.find(s => s.kind === kind && s.id === id);
-    if (!slot) return;
-    const { node, flag } = slot;
-    if (kind === 'cpu' && !node.classList.contains('pulled') || kind === 'sink' && node.classList.contains('opened')) return;
-    const out = node.classList.toggle(flag);
-    if (kind === 'disk') node.classList.toggle('unlatched', out);
-    updateFault();
-    syncLinks();
+  const access = new Map();
+  function bindAccess(node, label, action) {
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', label);
+    node.setAttribute('tabindex', '-1');
+    access.set(node, action);
+    node.addEventListener('keydown', e => {
+      if (!serviceReady() || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    });
+  }
+  for (const port of liveBoard.querySelectorAll('.port-locator')) {
+    const name = port.dataset.iface;
+    bindAccess(port, name + ' · Rear panel', () => L.rear(name));
+  }
+  bindAccess(liveBoard.querySelector('[data-unit="bmc"]'), 'BMC · Remote management', () => L.management());
+  for (const bay of liveBoard.querySelectorAll('.bay.pick')) {
+    const id = Number(bay.dataset.unit.slice(3));
+    bindAccess(bay.querySelector('.drive-body'), 'Replace SSD in bay ' + id, () => {
+      if (!bay.classList.contains('pulled')) return;
+      const old = L.raid.drive(id).serial;
+      if (!confirm('Replace ' + old + ' in carrier ' + id + '? The new SSD is blank.')) return;
+      if (L.raid.replace(id)) line('Bay ' + id + ' · fitted ' + L.raid.drive(id).serial, 'ok');
+      else line('Keep this drive. The array needs it to recover.', 'warn');
+    });
+  }
+  function accessTarget(e) {
+    if (!serviceReady()) return;
+    const node = e.target.closest('.port-locator, [data-unit="bmc"], .bay.pulled .drive-body');
+    if (access.has(node)) return node;
+  }
+  function syncAccess() {
+    for (const node of access.keys()) {
+      const visible = !node.matches('.drive-body') || node.closest('.bay.pulled');
+      node.setAttribute('tabindex', visible && serviceReady() ? '0' : '-1');
+    }
   }
   function syncLinks() {
     for (const { kind, id, node } of socketsLab) {
@@ -7012,6 +7060,8 @@
       if (kind === 'disk') node.classList.toggle('failed', L.raid.drive(id).failed);
     }
     for (const port of liveBoard.querySelectorAll('.port-locator')) port.classList.toggle('link-down', !L.net.up(port.dataset.iface));
+    liveBoard.querySelector('[data-unit="bmc"]').classList.toggle('link-down', !L.bmc());
+    syncAccess();
     rig.classList.toggle('halted', L.hung());
   }
   function labInventory(source) {
@@ -7024,7 +7074,7 @@
   }
   desktopActive = true;
   L.connect('desktop', {
-    host: desktopHost, part: desktopPart, inspect: labInventory,
+    host: desktopHost, inspect: labInventory,
     restore(h) {
       if (first && !reduced) return;
       nv = loadNv();
@@ -7037,26 +7087,12 @@
         if (s.kind === 'disk') s.node.classList.toggle('unlatched', s.out);
       }
       setPower(state.powered ? 'on' : 'standby');
-      labLoad = !!h.load;
       save();
     },
     power(on, reason) {
       if (state.powered === on || (on && rig.classList.contains('init'))) return;
-      if (on && nv.powerOnPw) L.close();
+      if (on && nv.powerOnPw) document.getElementById('management').close();
       if (on) powerOn(reason); else powerOff(reason);
-    },
-    load(on) {
-      if (!desktopHost().running) return;
-      labLoad = on;
-      if (!on) for (const shell of shells) if (shell.stress) stopStress(shell, 'stopped');
-      tick();
-      L.emit('load', { on });
-    },
-    bios(patch) {
-      if (nv.adminPw) return line('BIOS locked · use setup', 'warn');
-      Object.assign(nv, patch);
-      saveNv();
-      applyNvEffects();
     },
     resetting: () => rig.classList.contains('bmc-reset'),
     log(e) { selAdd(e.message, e.level); if (e.type === 'fault' || e.type === 'thermal') line(e.message, e.level); },

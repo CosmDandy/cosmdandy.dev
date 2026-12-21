@@ -22,7 +22,7 @@
   // the DOM (what is in place right now) and from NVRAM (how it is
   // configured). There must be no literals in the commands.
   const L = window.lab;
-  let labLoad = false, desktopActive = false;
+  let desktopActive = false;
   let HW = {};
   try { HW = JSON.parse(document.getElementById('rig-spec').textContent); } catch (e) {}
 
@@ -383,6 +383,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const part = accessTarget(e);
+      if (part && !drag?.moved) return placeHint({ text: part.getAttribute('aria-label') }, e.clientX, e.clientY);
       const control = e.target.closest('.service-control');
       if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
@@ -842,8 +844,9 @@
     sfx('click');
     serviceTools.inert = !on || screenOpen();
     syncServiceControls();
+    syncAccess();
     if (on && !rig.classList.contains('zoom')) startTerminals();
-    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
+    line(on ? 'service mode engaged · click a network jack for rear cables · bmc for management · help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
     if (on) return;
     gesture = null;
@@ -895,7 +898,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || contactCard.open) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
@@ -934,6 +937,12 @@
   // machine apart.
   chassis.addEventListener('click', function (e) {
     if (rig.classList.contains('service')) {
+      const part = accessTarget(e);
+      if (part) {
+        e.preventDefault();
+        hideLinkHint();
+        return access.get(part)();
+      }
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
@@ -1006,7 +1015,11 @@
   }
 
   function pickView() {
-    if (!wide.matches) setZoom(false, true);
+    if (!wide.matches) {
+      setZoom(false, true);
+      for (const shell of shells) if (shell.stress) stopStress(shell, 'session suspended');
+      updateThermal(false);
+    }
     setView(wide.matches ? 'rig' : 'card');
     if (screenOpen()) shadow(wide.matches);
   }
@@ -1386,6 +1399,7 @@
     rig.classList.toggle('lid-off', off);
     const moved = state.lid !== off;
     state.lid = off; save();
+    if (desktopActive) syncAccess();
     if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
   }
@@ -1495,16 +1509,44 @@
       }
     }
   }
-  function desktopPart(kind, id) {
-    if (kind === 'lid') return setLid(!state.lid);
-    const slot = socketsLab.find(s => s.kind === kind && s.id === id);
-    if (!slot) return;
-    const { node, flag } = slot;
-    if (kind === 'cpu' && !node.classList.contains('pulled') || kind === 'sink' && node.classList.contains('opened')) return;
-    const out = node.classList.toggle(flag);
-    if (kind === 'disk') node.classList.toggle('unlatched', out);
-    updateFault();
-    syncLinks();
+  const access = new Map();
+  function bindAccess(node, label, action) {
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', label);
+    node.setAttribute('tabindex', '-1');
+    access.set(node, action);
+    node.addEventListener('keydown', e => {
+      if (!serviceReady() || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    });
+  }
+  for (const port of liveBoard.querySelectorAll('.port-locator')) {
+    const name = port.dataset.iface;
+    bindAccess(port, name + ' · Rear panel', () => L.rear(name));
+  }
+  bindAccess(liveBoard.querySelector('[data-unit="bmc"]'), 'BMC · Remote management', () => L.management());
+  for (const bay of liveBoard.querySelectorAll('.bay.pick')) {
+    const id = Number(bay.dataset.unit.slice(3));
+    bindAccess(bay.querySelector('.drive-body'), 'Replace SSD in bay ' + id, () => {
+      if (!bay.classList.contains('pulled')) return;
+      const old = L.raid.drive(id).serial;
+      if (!confirm('Replace ' + old + ' in carrier ' + id + '? The new SSD is blank.')) return;
+      if (L.raid.replace(id)) line('Bay ' + id + ' · fitted ' + L.raid.drive(id).serial, 'ok');
+      else line('Keep this drive. The array needs it to recover.', 'warn');
+    });
+  }
+  function accessTarget(e) {
+    if (!serviceReady()) return;
+    const node = e.target.closest('.port-locator, [data-unit="bmc"], .bay.pulled .drive-body');
+    if (access.has(node)) return node;
+  }
+  function syncAccess() {
+    for (const node of access.keys()) {
+      const visible = !node.matches('.drive-body') || node.closest('.bay.pulled');
+      node.setAttribute('tabindex', visible && serviceReady() ? '0' : '-1');
+    }
   }
   function syncLinks() {
     for (const { kind, id, node } of socketsLab) {
@@ -1512,6 +1554,8 @@
       if (kind === 'disk') node.classList.toggle('failed', L.raid.drive(id).failed);
     }
     for (const port of liveBoard.querySelectorAll('.port-locator')) port.classList.toggle('link-down', !L.net.up(port.dataset.iface));
+    liveBoard.querySelector('[data-unit="bmc"]').classList.toggle('link-down', !L.bmc());
+    syncAccess();
     rig.classList.toggle('halted', L.hung());
   }
   function labInventory(source) {
@@ -1524,7 +1568,7 @@
   }
   desktopActive = true;
   L.connect('desktop', {
-    host: desktopHost, part: desktopPart, inspect: labInventory,
+    host: desktopHost, inspect: labInventory,
     restore(h) {
       if (first && !reduced) return;
       nv = loadNv();
@@ -1537,26 +1581,12 @@
         if (s.kind === 'disk') s.node.classList.toggle('unlatched', s.out);
       }
       setPower(state.powered ? 'on' : 'standby');
-      labLoad = !!h.load;
       save();
     },
     power(on, reason) {
       if (state.powered === on || (on && rig.classList.contains('init'))) return;
-      if (on && nv.powerOnPw) L.close();
+      if (on && nv.powerOnPw) document.getElementById('management').close();
       if (on) powerOn(reason); else powerOff(reason);
-    },
-    load(on) {
-      if (!desktopHost().running) return;
-      labLoad = on;
-      if (!on) for (const shell of shells) if (shell.stress) stopStress(shell, 'stopped');
-      tick();
-      L.emit('load', { on });
-    },
-    bios(patch) {
-      if (nv.adminPw) return line('BIOS locked · use setup', 'warn');
-      Object.assign(nv, patch);
-      saveNv();
-      applyNvEffects();
     },
     resetting: () => rig.classList.contains('bmc-reset'),
     log(e) { selAdd(e.message, e.level); if (e.type === 'fault' || e.type === 'thermal') line(e.message, e.level); },

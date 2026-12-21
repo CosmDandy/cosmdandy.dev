@@ -14,6 +14,7 @@
       installed,
       dirt: optics.includes(name) && Number.isFinite(old?.dirt) ? Math.min(20, Math.max(0, old.dirt)) : 0,
       crc: Number.isSafeInteger(old?.crc) && old.crc > 0 ? old.crc : 0,
+      handled: old?.handled === true,
       verify: old?.verify === true,
     };
   }
@@ -65,11 +66,10 @@
     }
   }
 
-  function inspect(port) {
+  function inspect(port, physical = false) {
     if (!ports.includes(port)) return;
     const line = lines[port];
-    const signal = rx(port);
-    if (line.dirt && signal < -7.5 && signal !== -40) {
+    if (line.dirt && (physical || rx(port) !== -40)) {
       line.verify = true;
       L.write('network', lines);
     }
@@ -86,10 +86,11 @@
     let connected;
     let message;
     if (kind === 'dirt') {
-      if (!installed(port) || !!line.dirt === line.connected) return;
-      connected = !!line.dirt;
-      line.dirt = connected ? 0 : 1;
-      message = connected ? 'LC end face cleaned' : 'LC contamination · low RX power';
+      if (!optics.includes(port) || line.connected) return;
+      connected = true;
+      line.handled = false;
+      line.dirt = 0;
+      message = 'LC end face cleaned';
     } else if (kind === 'optic') {
       if (line.connected) return;
       connected = line.installed = !line.installed;
@@ -98,11 +99,14 @@
       if (!line.installed) return;
       connected = line.connected = !line.connected;
       message = (kind === 'feed' ? 'AC feed' : 'patch') + (connected ? ' connected' : ' unplugged');
+      if (optics.includes(port) && !connected) {
+        if (line.handled && !line.dirt) line.dirt = 1;
+        line.handled = true;
+      }
     }
     inspected = '';
     L.write('network', lines);
     L.emit('cable', { port, kind, connected, message: `${port}: ${message}`, level: connected ? 'ok' : 'warn' });
-    L.refresh();
   }
 
   L.net = {
@@ -114,11 +118,14 @@
     locate(name, on) {
       if (on) locating.add(name);
       else locating.delete(name);
-      if (L.active() === 'network') L.refresh();
+      render();
     },
   };
 
-  for (const type of ['ready', 'power', 'part', 'bios', 'cable', 'reassembled']) L.on(type, reconcile);
+  for (const type of ['ready', 'power', 'part', 'bios', 'cable', 'reassembled']) L.on(type, () => {
+    reconcile();
+    render();
+  });
   L.on('tick', ({ host, dt }) => {
     let dirty = false;
     for (const port of optics) {
@@ -132,7 +139,7 @@
     reconcile();
     if (dirty) {
       L.write('network', lines);
-      if (L.active() === 'network') L.refresh();
+      render();
     }
   });
 
@@ -148,82 +155,129 @@
     return 'Up';
   }
 
-  function jack(name, label, state, live, h) {
-    const button = L.button('', () => {
-      selected = name;
-      inspected = '';
-      L.refresh();
-    });
-    button.className = 'net-jack';
-    button.dataset.port = name;
-    button.setAttribute('aria-pressed', String(selected === name));
-    button.classList.toggle('net-live', live);
-    button.classList.toggle('net-plug', lines[name].connected);
-    button.classList.toggle('net-identify', locating.has(name));
-    button.classList.toggle('net-alert', live && ports.includes(name) && loss(name, h) > 0);
-    button.append(L.el('span', label), L.el('i'), L.el('span', state));
-    return button;
+  const dialog = L.el('dialog');
+  dialog.id = 'rear';
+  dialog.setAttribute('aria-labelledby', 'rear-title');
+  const header = L.el('div', '', 'rear-row');
+  const title = L.el('h2', 'Rear I/O');
+  title.id = 'rear-title';
+  header.append(title, L.button('Close', () => dialog.close()));
+  const chassis = L.el('div', '', 'rear-chassis');
+  const detail = L.el('h3');
+  const note = L.el('p');
+  note.setAttribute('role', 'status');
+  const actions = L.el('div', '', 'rear-row');
+  dialog.append(header, chassis, detail, actions, note);
+  document.body.append(dialog);
+
+  function socket(name) {
+    const ac = feeds.includes(name);
+    const optical = optics.includes(name);
+    const jack = L.button('', () => select(name));
+    jack.dataset.port = name;
+    const label = ac ? `AC ${name}` : name === 'bmc' ? 'BMC' : name;
+    const cutout = ac ? 'M19 48L30 36H70L81 48V84H19Z' : optical ? 'M11 39H89V81H11Z' : 'M19 42H38V35H62V42H81V85H19Z';
+    const cable = optical ? 'M44 86C44 135 17 130 17 181M56 86C56 135 29 130 29 181' : 'M50 86C50 136 78 132 78 181';
+    const width = ac ? 21 : optical ? 8 : 14;
+    jack.innerHTML = `<span>${label}</span><svg aria-hidden="true" viewBox="0 0 100 160">
+      <rect x="3" y="23" width="94" height="75" rx="4" fill="#34434a" stroke="#b4c1c4"/>
+      <path d="${cutout}" fill="#04090e" stroke="#121c21" stroke-width="6"/>
+      <path d="${cutout}" fill="none" stroke="#87939a"/>
+      ${ac ? '<path stroke="#bbc4c6" stroke-width="5" d="M35 59v15M50 46v15M65 59v15"/>' : optical ? `
+        <g class="rear-module"><rect x="12" y="40" width="76" height="40" rx="2" fill="#b2bdbe"/>
+        <path fill="#0c1a21" d="M18 45h30v27H18zM52 45h30v27H52z"/>
+        <path d="M14 53v33h72V53" fill="none" stroke="#42c9b9" stroke-width="5"/></g>` :
+        '<path stroke="#e9b55e" stroke-width="15" stroke-dasharray="3 3" d="M27 72h47"/>'}
+      <g class="rear-cord">
+        <path d="${cable}" fill="none" stroke="#060b10" stroke-width="${width + 3}"/>
+        <path d="${cable}" fill="none" stroke="currentColor" stroke-width="${width}"/>
+        <path d="${cable}" transform="translate(-2)" fill="none" stroke="#ffffff36" stroke-width="2"/>
+        ${optical ? '<path fill="#c8e8ec" d="M21 48h23v26H21zM56 48h23v26H56z"/><path fill="currentColor" d="M20 61h26l2 41H34zM54 61h26l-14 41H52z"/>' :
+          '<path d="M23 48H77V83L63 94V108H37V94L23 83Z" fill="currentColor" stroke="#08121b" stroke-width="3"/>'}
+        <path d="M26 56h48M30 62h40" stroke="#ffffff45" stroke-width="3"/>
+        <path d="M36 87h28M36 92h28M36 97h28" stroke="#03111e88" stroke-width="3"/>
+      </g>
+      <circle cx="83" cy="12" r="7" fill="var(--lamp)" stroke="#070a0e" stroke-width="2"/>
+    </svg>`;
+    chassis.append(jack);
+    return h => {
+      const missing = ac && h.missing.psu.includes(feeds.indexOf(name) + 1);
+      const live = ac ? !missing && lines[name].connected : up(name, h);
+      const state = ac ? missing ? 'No PSU' : live ? 'Live' : 'Open' : status(name, h);
+      jack.setAttribute('aria-label', `${label} · ${state}`);
+      jack.setAttribute('aria-pressed', String(name === selected));
+      jack.classList.toggle('live', live);
+      jack.classList.toggle('alert', optical && lines[name].connected && !!lines[name].dirt && h.powered && card(h));
+      jack.classList.toggle('locate', locating.has(name));
+      jack.classList.toggle('unplugged', !lines[name].connected);
+      jack.classList.toggle('empty', !lines[name].installed);
+    };
   }
 
-  L.panel('network', 'Rear I/O', root => {
+  const sockets = [...feeds, ...ports].map(socket);
+  const cord = L.button('', () => change(selected, feeds.includes(selected) ? 'feed' : 'patch'));
+  const optic = L.button('', () => change(selected, 'optic'));
+  const check = L.button('Inspect', () => {
+    inspected = selected;
+    inspect(selected, true);
+    render();
+  });
+  const clean = L.button('Clean LC', () => change(selected, 'dirt'));
+  actions.append(cord, optic, check, clean);
+
+  function render() {
     const h = L.host();
-    if (!h) return;
+    if (!dialog.open || !h) return;
+    for (const update of sockets) update(h);
     const name = selected;
     const line = lines[name];
+    const ac = feeds.includes(name);
     const optical = optics.includes(name);
-    const board = L.el('div', '', 'net-board');
-    for (const [i, id] of feeds.entries()) {
-      const present = !h.missing.psu.includes(i + 1);
-      const live = present && feed(i + 1);
-      board.append(jack(id, `AC ${id}`, !present ? 'Empty' : live ? 'Live' : 'Open', live, h));
-    }
-    for (const id of ports) board.append(jack(id, id === 'bmc' ? 'BMC' : id, status(id, h), up(id, h), h));
-    root.append(L.el('h3', 'Rear I/O'), board, L.el('p', `${L.ac(h)}/2 PSU live · bond0 / active-backup: ${active(h) || 'down'}`));
-    const detail = L.el('div', '', 'lab-card');
-    const actions = L.el('div', '', 'lab-row');
-    const control = (label, kind, disabled = false) => {
-      const button = L.button(label, () => change(name, kind));
-      button.disabled = disabled;
-      actions.append(button);
-    };
-    root.append(detail);
-    if (feeds.includes(name)) {
+    const seated = line.connected;
+    cord.textContent = ac ? seated ? 'Unplug AC' : 'Connect AC' : seated ? 'Unplug patch' : 'Plug patch';
+    cord.disabled = !line.installed;
+    optic.hidden = clean.hidden = !optical;
+    check.hidden = ac;
+    optic.disabled = clean.disabled = seated;
+    optic.textContent = line.installed ? 'Remove SFP+' : 'Insert SFP+';
+    if (ac) {
       const id = feeds.indexOf(name) + 1;
-      detail.append(L.el('h4', `Feed ${name} → PSU ${id}`), L.el('p', `Cord ${line.connected ? 'connected' : 'unplugged'} · supply ${h.missing.psu.includes(id) ? 'removed' : 'installed'}`));
-      if (h.powered && feed(id) && !h.missing.psu.includes(id) && L.ac(h) === 1) detail.append(L.el('p', 'Last live feed — unplugging cuts host power.', 'lab-warn'));
-      control(line.connected ? 'Unplug AC' : 'Connect AC', 'feed');
-      detail.append(actions);
+      const missing = h.missing.psu.includes(id);
+      detail.textContent = `AC ${name} · PSU ${id} ${missing ? 'removed' : seated ? 'live' : 'unplugged'}`;
+      note.textContent = h.powered && seated && !missing && L.ac(h) === 1 ? 'Last live feed — unplugging cuts host power.' : `${L.ac(h)} of 2 supplies live.`;
       return;
     }
-    const role = optical ? '10GBASE-SR' : name === 'bmc' ? 'Management' : '1000BASE-T';
-    detail.append(L.el('h4', `${name} · ${role} · ${status(name, h)}`));
-    const signal = rx(name, h);
-    if (optical) {
-      const reading = !installed(name) ? 'SFP+ absent' : !h.powered || !card(h) ? 'DOM unavailable' : signal === -40 ? 'RX dark' : `RX ${signal.toFixed(2)} dBm`;
-      detail.append(L.el('p', `${reading} · ${L.net.crc(name)} CRC · ${loss(name, h)}% loss`, up(name, h) && !line.dirt ? 'lab-ok' : 'lab-warn'));
-    }
-    control(line.connected ? 'Unplug patch' : 'Plug patch', 'patch', !line.installed);
-    if (optical) control(line.installed ? 'Remove SFP+' : 'Insert SFP+', 'optic', line.connected);
-    actions.append(L.button('Inspect', () => {
-      inspected = name;
-      inspect(name);
-      L.refresh();
-    }));
-    detail.append(actions);
-    if (optical && line.installed) {
-      if (!line.dirt && line.connected) control('Simulate dirt', 'dirt');
-      if (line.dirt) control('Clean LC', 'dirt', line.connected);
-      detail.append(L.el('p', line.dirt ? 'Inspect RX, unplug the patch, clean the LC end face, reconnect and inspect again.' : 'Unplug the patch before removing the optic. Inspect to check the light level.'));
-    }
+    const role = optical ? 'SFP+ / duplex LC' : name === 'bmc' ? 'Management / RJ45' : 'RJ45';
+    detail.textContent = `${name} · ${role} · ${status(name, h)}`;
+    const notes = [seated ? 'Patch seated.' : 'Patch disconnected.'];
     if (inspected === name) {
-      const notes = [line.connected ? 'Patch seated' : 'Patch disconnected'];
       if (optical) {
-        notes.push(!line.installed ? 'Empty SFP+ cage' : line.dirt ? 'Contaminated LC' : 'Clean LC');
-        if (h.powered && installed(name) && card(h)) notes.push(`RX alarm (< −7.5 dBm): ${signal < -7.5 ? 'ON' : 'off'}`);
+        notes.push(line.dirt ? 'Contaminated LC.' : 'Clean LC.');
+        const signal = rx(name, h);
+        notes.push(!line.installed ? 'Empty SFP+ cage.' : signal === -40 ? 'RX dark.' : `RX ${signal.toFixed(2)} dBm.`);
       }
-      notes.push(up(name, h) ? 'Carrier present' : 'No carrier');
-      detail.append(L.el('p', notes.join(' · ')));
+      notes.push(up(name, h) ? 'Carrier present.' : 'No carrier.');
     }
-    root.append(L.el('small', `PXE path: ${pxePort() || 'none'} · BMC uses standby AC. Select a socket to service it.`));
-  });
+    if (optical) {
+      if (line.dirt) notes.push(seated ? 'Inspect, then unplug the patch to clean the LC.' : 'Inspect and clean the LC before reconnecting.');
+      else if (!line.installed) notes.push('Insert the SFP+ before plugging in the patch.');
+      else if (line.verify) notes.push(seated ? 'Inspect with the host powered to verify RX.' : 'Reconnect and inspect to verify RX.');
+      else notes.push(seated ? 'Unplug before removing the SFP+.' : 'Repeated handling can contaminate the LC end face.');
+    }
+    const text = notes.join(' ');
+    if (note.textContent !== text) note.textContent = text;
+  }
+
+  function select(name) {
+    selected = name;
+    inspected = '';
+    render();
+  }
+
+  L.rear = port => {
+    if (!L.host()) return;
+    if (!dialog.open) dialog.showModal();
+    select([...feeds, ...ports].includes(port) ? port : selected);
+    chassis.querySelector('[aria-pressed="true"]').focus();
+  };
 })(window.lab);

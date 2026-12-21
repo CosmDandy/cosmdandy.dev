@@ -6,8 +6,7 @@
   const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
 
   function updateThermal(on) {
-    if (!on) labLoad = false;
-    if (!labLoad && !thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    if (!thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
     const now = performance.now();
     const nv = nvBag();
     const { threads, spec } = cpuState(nv);
@@ -26,11 +25,11 @@
         thermal.workers += shell.stress.workers;
       }
     }
-    thermal.load = threads && on ? labLoad ? 1 : Math.min(1, thermal.workers / threads) : 0;
+    thermal.load = threads && on ? Math.min(1, thermal.workers / threads) : 0;
     for (const { stress } of shells) {
       if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
     }
-    if (!on || (!labLoad && !thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
       thermal.heat = thermal.fan = 0;
     }
     updateFanSpeed(nv);
@@ -155,6 +154,10 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  cmd({
+    name: 'bmc', group: 'SYSTEM', brief: 'Connect to the management controller', usage: 'bmc', sink: true,
+    run: function () { L.management(); return []; }
+  });
   const rma = {
     opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
     replacement: HW.bay.find(b => b.bay === 5).serial,
@@ -407,7 +410,8 @@
     name: 'fru', group: 'ЖЕЛЕЗО', brief: 'паспорт машины', usage: 'fru',
     run: function () {
       const d = dimmState();
-      const disks = HW.bay.filter(function (b) { return !b.filler; });
+      if (desktopHost().running) labInventory('os');
+      const disks = HW.bay.filter(b => !b.filler && !fsBayPulled(b.bay));
       return [
         { t: 'Manufacturer   : ' + HW.board.vendor },
         { t: 'Product Name   : ' + HW.board.model + ' · ' + HW.board.form },
@@ -426,15 +430,15 @@
         // На процессор, и это сказано прямо. Строка status печатает то же
         // число, умноженное на сокеты, и, пока обе молчали о том, что считают,
         // машина выглядела спорящей сама с собой: 192c здесь и 384c там.
-        { t: 'CPU            : ' + HW.cpu.n + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
+        { t: 'CPU            : ' + cpuState(nv).sockets + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
              + ' · ' + HW.cpu.cores + 'c/' + HW.cpu.threads + 't на сокет' },
-        { t: 'Memory         : ' + d.total + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
-             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.total * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
+        { t: 'Memory         : ' + d.in + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
+             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.in * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
         { t: 'Storage        : ' + disks.length + '× NVMe (' + disks.filter(function (b) {
             return b.kind === 'Optane'; }).length + '× Optane)' },
         { t: 'Network        : ' + HW.ports.sfp + ' · ' + HW.ports.eth + ' · ' + HW.ports.mgmt },
-        { t: 'Power          : ' + HW.psu.n + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
-        { t: 'Cooling        : ' + HW.fan.n + '× ' + HW.fan.model },
+        { t: 'Power          : ' + (HW.psu.n - counts('.psu.pulled')) + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
+        { t: 'Cooling        : ' + (HW.fan.n - counts('.fan.pulled')) + '× ' + HW.fan.model },
       ];
     },
   });

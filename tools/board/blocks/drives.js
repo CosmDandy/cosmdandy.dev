@@ -26,6 +26,7 @@
         line('unlatched: ' + el.dataset.unit + ' · защёлка каддика ' + n, 'muted');
       } else if (!el.classList.contains('pulled') && !el.dataset.stowing) {
         el.classList.add('pulled');
+        if (!blank) line('Click the exposed SSD to replace it, or the handle to reinsert it.', 'muted');
         line(blank ? 'removed: заглушка отсека ' + n : 'removed: ' + el.dataset.unit, 'warn');
       } else if (el.classList.contains('pulled')) {
         // Ставится каддик теми же двумя движениями, только в обратном порядке:

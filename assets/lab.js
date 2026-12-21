@@ -1,16 +1,9 @@
 (() => {
   const hw = JSON.parse(document.getElementById('rig-spec').textContent);
-  const dialog = document.getElementById('lab');
-  const nav = dialog.querySelector('nav');
-  const body = dialog.querySelector('section');
-  const notice = dialog.querySelector('output');
-  const launch = document.getElementById('lab-launch');
-  const dock = document.getElementById('dock-lab');
-  const panels = new Map();
   const adapters = {};
   const listeners = new Map();
   const wide = matchMedia('(min-width: 821px)');
-  let adapter, frame, lastTick, failure = '';
+  let adapter, lastTick, failure = '';
   let resetting = false;
 
   function read(key, fallback) {
@@ -25,7 +18,7 @@
     } catch { return false; }
   }
   function reset() {
-    if (!confirm('Restore the factory configuration and erase local lab history? Achievements will be kept.')) return;
+    if (!confirm('Restore the factory configuration and erase local service history? Achievements will be kept.')) return;
     try {
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith('cd93.lab.') || key === 'rig-nv' || key === 'rig-state') localStorage.removeItem(key);
@@ -40,23 +33,14 @@
     group.add(fn);
     return () => group.delete(fn);
   }
-  const changes = new Set(['ready', 'power', 'part', 'post', 'fault', 'thermal', 'load', 'bios', 'cable', 'raid', 'replace', 'reassembled']);
   function emit(type, data = {}) {
     const e = { ...data, type, at: Date.now() };
     if (type === 'power') failure = '';
     if (type === 'post') failure = e.ok ? '' : e.reason;
-    if (e.message && type !== 'tick') {
-      notice.textContent = e.message;
-      notice.className = ['warn', 'err'].includes(e.level) ? 'lab-warn' : '';
-      adapter?.log?.(e);
-    }
+    if (e.message && type !== 'tick') adapter?.log?.(e);
     listeners.get(type)?.forEach(fn => fn(e));
     listeners.get('*')?.forEach(fn => fn(e));
     if (['cable', 'raid', 'thermal', 'fault', 'replace'].includes(type)) adapter?.sync();
-    if (changes.has(type)) {
-      launch.toggleAttribute('data-fault', !!failure || lab.raid.state() !== 'clean' || ac() < 2);
-      refresh();
-    }
   }
   function el(tag, text = '', className = '') {
     const node = document.createElement(tag);
@@ -70,49 +54,6 @@
     node.onclick = fn;
     return node;
   }
-  function panel(id, label, render) {
-    const tab = button(label, () => open(id));
-    tab.dataset.tab = id;
-    nav.append(tab);
-    panels.set(id, { tab, label, render });
-  }
-  function active() { return dialog.open ? body.dataset.panel : ''; }
-  function paint() {
-    const view = panels.get(active());
-    if (!view || !adapter) return;
-    const focus = document.activeElement;
-    const selector = 'button,input,select,summary,a';
-    const i = Array.from(body.querySelectorAll(selector)).indexOf(focus);
-    const top = body.scrollTop;
-    const opened = Array.from(body.querySelectorAll('details'), d => d.open);
-    body.replaceChildren();
-    view.render(body);
-    body.querySelectorAll('details').forEach((d, j) => { if (j < opened.length) d.open = opened[j]; });
-    if (i !== -1) body.querySelectorAll(selector)[i]?.focus({ preventScroll: true });
-    body.scrollTop = top;
-  }
-  function refresh() {
-    if (!active() || frame) return;
-    frame = requestAnimationFrame(() => { frame = null; paint(); });
-  }
-  function open(id = 'host') {
-    if (!panels.has(id) || !adapter) return;
-    if (!dialog.open) dialog.showModal();
-    if (id !== body.dataset.panel) body.replaceChildren();
-    body.dataset.panel = id;
-    body.setAttribute('aria-label', panels.get(id).label);
-    for (const [key, { tab }] of panels) tab.setAttribute('aria-pressed', String(key === id));
-    paint();
-    body.scrollTop = 0;
-  }
-  launch.onclick = dock.onclick = () => open();
-  dialog.querySelector('header button').onclick = () => dialog.close();
-  dialog.addEventListener('click', e => {
-    if (e.target !== dialog) return;
-    const box = dialog.getBoundingClientRect();
-    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dialog.close();
-  });
-  window.addEventListener('keydown', e => { if (dialog.open) e.stopPropagation(); }, true);
 
   const host = () => adapter?.host() ?? null;
   function ac(h = host()) {
@@ -141,7 +82,6 @@
       if (!previous && saved.powered && ['mce', 'storage', 'config', 'memory'].includes(saved.failure)) failure = saved.failure;
     }
     lastTick = performance.now();
-    launch.hidden = dock.hidden = false;
     emit('ready');
     const h = host();
     if (h.powered && !failure) {
@@ -156,11 +96,11 @@
     activate();
   }
   const lab = window.lab = {
-    hw, on, emit, read, write, reset, el, button, panel, active, open, close: () => dialog.close(), refresh,
+    hw, on, emit, read, write, reset, el, button,
     connect, host, ac, bmc, crash, signature, hung: () => !!failure,
-    part: (kind, id) => adapter.part(kind, id),
+    part: (kind, id) => adapter.part?.(kind, id),
     power: (on, reason = 'button') => (reason !== 'bmc' || bmc()) && adapter.power(on, reason),
-    load: on => adapter.load(on), bios: patch => adapter.bios(patch), inspect: source => adapter.inspect(source)
+    bios: patch => adapter.bios?.(patch), inspect: source => adapter.inspect(source)
   };
   for (const type of ['part', 'power', 'post', 'fault']) on(type, () => {
     const h = host();

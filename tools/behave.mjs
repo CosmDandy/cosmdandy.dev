@@ -1811,7 +1811,7 @@ await mobile.close();
 
 for (const width of [320, 1440]) {
   await testLab(browser, url, width);
-  check('server lab service and recovery at ' + width, true, '');
+  check('chassis service and recovery at ' + width, true, '');
 }
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);

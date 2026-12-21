@@ -100,8 +100,7 @@
       if (samples.length > sampleLimit) samples.shift();
     }
     if (++pending >= 10 || dt >= 10 || samples.length === 1) save();
-    if (L.active() === 'journal') update?.();
-    else update = null;
+    if (dialog.open) update?.();
   });
   L.on('*', e => {
     if (e.type === 'tick' || e.type === 'ready') return;
@@ -151,7 +150,7 @@
 
   const expanded = new Set();
   function section(root, name) {
-    const box = el('details', '', 'lab-card');
+    const box = el('details');
     box.open = expanded.has(name);
     box.append(el('summary', name));
     box.addEventListener('toggle', () => {
@@ -165,22 +164,57 @@
     const rows = events.filter(e => group(e.type) === category);
     if (!rows.length) root.append(el('p', 'No entries yet.'));
     for (const e of rows) {
-      const row = el('p', '', e.level ? 'lab-warn' : '');
+      const row = el('p', '', e.level ? 'warning' : '');
       row.append(el('small', new Date(e.at).toLocaleString('en-GB')), ' ', e.message);
       root.append(row);
     }
   }
-  L.panel('journal', 'Logbook', root => {
-    const warning = el('p', 'Storage unavailable. Changes are session-only.', 'lab-warn');
+  const dialog = document.getElementById('management');
+  const root = dialog.querySelector('section');
+  dialog.querySelector('small').textContent = hw.board.model + ' / ' + hw.fw.bmc_chip + ' ' + hw.fw.bmc;
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.addEventListener('close', () => { update = null; root.replaceChildren(); });
+  L.management = () => {
+    root.replaceChildren();
+    if (!dialog.open) dialog.showModal();
+    if (!L.bmc()) {
+      root.append(el('p', 'Management controller unreachable. Check standby power and the management cable.', 'warning'));
+      return;
+    }
+    const status = el('p', '', 'status');
+    const controls = el('div', '', 'commands');
+    const powerButton = L.button('', () => L.power(!L.host().powered, 'bmc'));
+    const cycle = L.button('Power cycle', () => {
+      if (!L.bmc() || !L.host().powered) return;
+      L.power(false, 'bmc');
+      if (!L.host().powered) L.power(true, 'bmc');
+    });
+    const inventory = el('pre');
+    inventory.hidden = true;
+    controls.append(powerButton, cycle, L.button('Inventory', () => {
+      if (!L.bmc()) return;
+      inventory.hidden = false;
+      inventory.textContent = L.inspect('bmc');
+    }));
+    root.append(status, controls, inventory);
+    function telemetry() {
+      const h = L.host();
+      const state = !h.powered ? 'Standby' : !h.running ? 'Halted' : L.machine.throttled() ? 'Throttled' : 'Running';
+      status.textContent = [state, L.ac() + '/2 AC', Math.round(h.watts) + ' W', Math.round(L.machine.temp()) + ' °C', h.rpm + ' RPM'].join(' · ');
+      powerButton.textContent = h.powered ? 'Power off' : 'Power on';
+      cycle.disabled = !h.powered;
+    }
+    const warning = el('p', 'Storage unavailable. Changes are session-only.', 'warning');
     const total = el('h3');
-    const trends = el('div', '', 'lab-card journal-trends');
+    const trends = el('div', '', 'journal-trends');
     const span = el('small');
     trends.append(span);
     const temperature = chart(trends, 1, 'Temperature', '°C', '#f7be68');
     const power = chart(trends, 2, 'Power', 'W', '#52d9cb');
     root.append(warning, total, el('p', `${state.restarts} restarts · ${state.unsafe} unsafe shutdowns · ${state.replacements} replacements`), trends);
     const partsBox = section(root, 'Component hours');
-    partsBox.append(el('p', 'Powered time in this lab, excluding factory hours. Replacement starts at zero.'));
+    partsBox.append(el('p', 'Powered time, excluding factory hours. Replacement starts at zero.'));
     const grid = el('div', '', 'journal-hours');
     partsBox.append(grid);
     const meters = slots.map(({ kind, id, key }) => {
@@ -192,13 +226,32 @@
     });
     history(section(root, 'Replacement history'), 'replace');
     history(section(root, 'BIOS changes'), 'bios');
-    const activity = section(root, 'Visitor actions & system events');
-    history(activity, 'activity');
-    root.append(el('p', 'Factory reset removes lab progress and history from this browser.'), L.button('Factory reset…', () => {
+    const activity = section(root, 'System event log (SEL)');
+    const log = el('div');
+    activity.append(log);
+    function refreshLog() {
+      log.replaceChildren();
+      history(log, 'activity');
+      const serial = hw.bay.find(b => b.bay === 5).serial;
+      log.append(el('p', 'RMA closed · bay 4 retired · bay 5 installed ' + serial));
+    }
+    activity.addEventListener('toggle', () => {
+      if (!activity.open || !L.bmc()) return;
+      refreshLog();
+      window.unlockBadge?.('logs');
+      L.emit('sel', { serial: hw.bay.find(b => b.bay === 5).serial });
+    });
+    const resetBox = section(root, 'Maintenance');
+    resetBox.append(el('p', 'Restore factory settings and clear local service history. Achievements are kept.'), L.button('Factory reset…', () => {
       if (pending) save();
       L.reset();
     }));
+    let newest;
     update = () => {
+      if (!L.bmc()) return dialog.close();
+      telemetry();
+      if (newest !== events[0] && activity.open) refreshLog();
+      newest = events[0];
       warning.hidden = !sessionOnly;
       total.textContent = `Power-on time · ${elapsed(state.powered)}`;
       const stamp = s => new Date(s[0]).toLocaleTimeString('en-GB');
@@ -209,5 +262,9 @@
     };
     partsBox.addEventListener('toggle', () => { if (partsBox.open) meters.forEach(draw => draw()); });
     update();
+    root.scrollTop = 0;
+  };
+  L.on('*', e => {
+    if (dialog.open && e.type !== 'tick' && e.type !== 'ready') update?.();
   });
 })();
