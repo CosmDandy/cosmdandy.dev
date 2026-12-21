@@ -1731,7 +1731,74 @@ await field.reload();
 await field.locator('#rig.ready.on #svc-switch').click();
 check('unconfigured PCIe cards expose no optical interfaces', !(await fieldCmd('ls /sys/class/net')).includes('sfp') &&
       !(await fieldCmd('lldpctl')).includes('sfp') && (await fieldCmd('ethtool -p sfp0 10')).includes('no such interface'), 'Above 4G');
+await pressPart('.psu[data-psu="1"]');
+await pressPart('.psu[data-psu="2"]');
+await pressPart('.psu[data-psu="2"]');
+await fieldCmd('power on');
+await pressPart('.psu[data-psu="1"]');
+check('mains loss prevents Five Nines despite an earlier drive swap', await field.evaluate(() =>
+  localStorage.getItem('cd93.badge.swap') && !localStorage.getItem('cd93.badge.uptime')), 'AC loss');
+await pressPart('.psu[data-psu="1"]');
+await pressPart('.psu[data-psu="1"]');
+await fieldCmd('dig bmc.cd93.test');
+check('desktop actions unlock all seven achievements', await field.locator('#scores').textContent() === 'Achievements 7/7',
+      await field.locator('#scores').textContent());
 await field.close();
+
+const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, reducedMotion: 'reduce' });
+mobile.on('pageerror', e => errors.push(String(e)));
+await mobile.goto(url);
+const tapPhone = selector => mobile.locator(selector).tap();
+const partButton = name => mobile.locator('#pocket').getByRole('button', { name, exact: true }).tap();
+const scores = pg => pg.locator('#scores').textContent();
+await mobile.locator('#pocket').waitFor();
+check('the phone shows the chassis and all contacts without desktop resources',
+      await mobile.locator('.links a:visible').count() === 6 && !(await rigAssets(mobile)).length &&
+      await mobile.locator('#machine svg').isVisible() && await mobile.locator('#machine .activity').count() === 6,
+      await rigAssets(mobile));
+await tapPhone('#pocket-tag');
+check('the mobile service tag uses the board serial and BMC MAC',
+      (await mobile.locator('#id-strip').innerText()).includes(spec.board.sha) &&
+      (await mobile.locator('#id-strip').innerText()).includes(spec.fw.mac), 'ID TAG');
+await tapPhone('#turn');
+check('turning the chassis stows the tag and exposes the rear', await mobile.locator('#id-strip').isHidden() &&
+      await mobile.locator('#machine .activity').count() === 7, 'rear');
+await tapPhone('#turn');
+await tapPhone('#inspect');
+await partButton('Fans');
+await partButton('Remove fan 1');
+await tapPhone('#pocket-power');
+check('standby stops drive activity', !(await mobile.locator('#machine .activity').count()), 'power');
+await tapPhone('#pocket-power');
+await partButton('Insert fan 1');
+check('an intervening shutdown prevents a hot swap', await scores(mobile) === 'Achievements 1/7', await scores(mobile));
+await partButton('Remove fan 1');
+await partButton('Insert fan 1');
+check('fan service can earn Hot Swap by itself', await scores(mobile) === 'Achievements 2/7', await scores(mobile));
+await partButton('Power');
+await partButton('Remove PSU 2');
+await partButton('Insert PSU 2');
+await tapPhone('#pocket-bmc');
+await partButton('SEL');
+await partButton('Network');
+await partButton('Resolve bmc.cd93.test');
+await tapPhone('#pocket-power');
+await tapPhone('#inspect');
+await partButton('J29');
+await partButton('Select backup');
+await tapPhone('#pocket-power');
+await mobile.locator('#first-board p').filter({ hasText: oldest.sha }).waitFor({ timeout: 5000 });
+await tapPhone('#first-board button');
+check('J29 restores primary and all seven achievements are attainable on a phone',
+      (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+await mobile.reload();
+await tapPhone('#scores');
+check('local achievements survive reload', await mobile.locator('#awards .unlocked').count() === 7, await scores(mobile));
+await mobile.keyboard.press('Escape');
+await mobile.setViewportSize({ width: 1200, height: 900 });
+await mobile.locator('body.view-rig #board').waitFor();
+check('the desktop shares progress with the mobile card', await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+await mobile.close();
 
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);

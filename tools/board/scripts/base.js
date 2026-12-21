@@ -868,6 +868,7 @@
     // Возврат идёт одним общим движением: класс на время переключает узлы с
     // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
     // разом, читаются рывком.
+    hotParts = new WeakSet();
     rig.classList.add('stowing');
     stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
     chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
@@ -936,20 +937,27 @@
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
+      const before = pick.classList.contains('pulled');
       if (kind && kind.pull) {
         // Такой узел и звучит сам: только он знает, что это было — откинутая
         // защёлка, ход по направляющим или возврат в корзину. Снаружи все три
         // движения выглядят одинаково, а слышатся совершенно по-разному.
         kind.pull(pick, line);
-        updateFault();
-        return;
-      }
+      } else {
       // Узел, который ходит в одно движение: планка памяти, вентилятор,
       // райзер. Наружу — щелчок защёлки и ход, внутрь — ход и щелчок в конце.
-      const pulled = pick.classList.toggle('pulled');
-      sfxMove(pick, pulled ? 'out' : 'in');
-      line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
+        const pulled = pick.classList.toggle('pulled');
+        sfxMove(pick, pulled ? 'out' : 'in');
+        line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
+      }
       updateFault();
+      if (state.powered && liveBoard.contains(pick) && pick.matches('.fan, .psu, .bay')) {
+        if (!before && pick.matches('.pulled')) hotParts.add(pick);
+        if (before && !pick.matches('.pulled') && hotParts.delete(pick)) {
+          window.unlockBadge?.('swap');
+          if (pick.matches('.psu') && !liveBoard.querySelector('.psu.pulled')) window.unlockBadge?.('uptime');
+        }
+      }
       return;
     }
     const unit = e.target.closest('.unit[data-href]');
