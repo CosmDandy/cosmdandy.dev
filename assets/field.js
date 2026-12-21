@@ -31,7 +31,43 @@
   const ids = Object.keys(badges);
   const key = id => 'cd93.badge.' + id;
   const earned = new Set();
-  let timeout;
+  const icons = {
+    cycle: ['M7 1h2v8H7zM4 3h2v2H4v2H3v4h2v2h6v-2h2V7h-1V5h-2V3h2v1h2v2h1v6h-2v2h-2v1H5v-1H3v-2H1V6h1V4h2z', '#94ed62'],
+    swap: ['M2 3h9V1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1V6H2zM14 10H5V8H4v1H3v1H2v1H1v1h1v1h1v1h1v1h1v-2h9z', '#62edef'],
+    logs: ['M3 1h8v1h1v1h1v1h1v11H3zM5 5v1h5V5zM5 8v1h7V8zM5 11v1h5v-1z', '#fff1be'],
+    uptime: ['M8 1h4v2h-1v2h-1v1h4v2h-1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H5v-2h1v-3H2V8h1V7h1V6h1V5h1V4h1V2h1z', '#ffdb42'],
+    archive: ['M1 2h12v1h1v1h1v11H1zM4 3v4h8V3h-2v3H8V3zM4 10v4h8v-4z', '#a8afff'],
+    jumper: ['M2 3h9v8H2zM4 5v3h2V5zM7 5v3h2V5zM3 11h2v3H3zM8 11h2v3H8zM13 7h2v7h-2z', '#ff985c'],
+    dns: ['M6 1h4v4H9v2h5v4h1v4h-4v-4h1V9H4v2h1v4H1v-4h1V7h5V5H6z', '#6ccaff']
+  };
+  function icon(id) {
+    const [shape, color] = icons[id];
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', shape);
+    path.setAttribute('fill', color);
+    path.setAttribute('fill-rule', 'evenodd');
+    svg.append(path);
+    return svg;
+  }
+  const pending = [];
+  function announce() {
+    const id = pending[0];
+    const label = document.createElement('strong');
+    label.textContent = 'Achievement unlocked!';
+    const card = document.createElement('div');
+    card.append(icon(id), label, badges[id][0]);
+    toast.replaceChildren(card);
+    toast.showPopover?.();
+    setTimeout(() => {
+      toast.hidePopover?.();
+      toast.replaceChildren();
+      pending.shift();
+      if (pending.length) announce();
+    }, 3600);
+  }
   function update() {
     scores.textContent = `Achievements ${earned.size}/${ids.length}`;
     dialog.querySelector('ol').replaceChildren(...ids.map(id => {
@@ -39,7 +75,7 @@
       const title = document.createElement('strong');
       title.textContent = badges[id][0];
       row.classList.toggle('unlocked', earned.has(id));
-      row.append(title, badges[id][1]);
+      row.append(icon(id), title, badges[id][1]);
       return row;
     }));
   }
@@ -58,9 +94,8 @@
       dialog.querySelector('p').textContent = 'Session only · storage unavailable';
     }
     update();
-    toast.textContent = 'Unlocked · ' + badges[id][0];
-    clearTimeout(timeout);
-    timeout = setTimeout(() => { toast.textContent = ''; }, 3200);
+    pending.push(id);
+    if (pending.length === 1) requestAnimationFrame(announce);
   };
   read();
   scores.hidden = false;

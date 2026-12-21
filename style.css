@@ -1088,7 +1088,7 @@ h1     { animation-delay: 0ms; }
     padding: 12px 0;
     margin: -12px 0;
     font: inherit;
-    color: var(--text);
+    color: inherit;
 }
 body.zoom #scores { visibility: hidden; }
 #scores:hover { color: var(--heading); }
@@ -1107,28 +1107,48 @@ body.zoom #scores { visibility: hidden; }
 #awards::backdrop, #first-board::backdrop { background: #001019ac; }
 #awards h2 { color: var(--heading); margin-bottom: 5px; }
 #awards ol { list-style: none; margin-top: 16px; }
-#awards li { position: relative; line-height: 1.5; padding: 9px 0 9px 28px; border-top: 1px solid var(--inv-line); }
-#awards li::before { content: '○'; position: absolute; left: 0; }
-#awards .unlocked::before { content: '✓'; color: var(--green); }
+#awards li { position: relative; line-height: 1.5; padding: 9px 0 9px 44px; border-top: 1px solid var(--inv-line); }
+#awards li svg { position: absolute; left: 0; top: 14px; width: 32px; }
+#awards li:not(.unlocked) svg { filter: grayscale(1); opacity: .35; }
+#awards .unlocked strong::after { content: ' ✓'; }
 #awards strong { display: block; color: var(--heading); }
 #awards .unlocked strong { color: #2aa198; }
 #awards form { float: right; }
 #awards button { width: 44px; font-size: 24px; }
-#earned:not(:empty) {
-    pointer-events: none;
+#earned {
     position: fixed;
+    inset: max(12px, env(safe-area-inset-top)) auto auto max(12px, env(safe-area-inset-left));
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+    pointer-events: none;
     z-index: 100;
-    bottom: 60px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: max-content;
-    max-width: 90vw;
-    padding: 10px 16px;
-    border-radius: 12px;
-    color: #a7e6d6;
-    background: #092a34;
-    border: 1px solid #2aa198;
-    font: .8rem/1.5 monospace;
+    width: min(335px, 100vw - 24px);
+}
+#earned > div {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 10px 14px 10px 10px;
+    border: 3px solid #101010;
+    box-shadow: inset 3px 3px #737373, inset -3px -3px #383838, 3px 3px #0007;
+    background: #242424;
+    color: #fff;
+    font: bold 15px/1.25 ui-monospace, monospace;
+    text-shadow: 2px 2px #080808;
+}
+#earned svg { grid-row: span 2; width: 48px; filter: drop-shadow(3px 3px #000); }
+#earned strong { color: #ffdf51; align-self: end; }
+#earned svg, #awards svg { shape-rendering: crispEdges; }
+@media (prefers-reduced-motion: no-preference) {
+    #earned > div { animation: badge-slide 3.6s ease-in-out both; }
+}
+@keyframes badge-slide {
+    0%, 100% { transform: translateX(calc(-100% - 24px - env(safe-area-inset-left))); }
+    8%, 92% { transform: translateX(0); }
 }
 #pocket, #first-board { text-align: center; }
 #pocket { margin-bottom: 16px; font-size: .85rem; }
@@ -1183,7 +1203,6 @@ body.zoom #scores { visibility: hidden; }
     #card-view .links { display: grid; grid-template-columns: repeat(2, 1fr); }
     #card-view .link-item { padding: 12px; gap: 8px; }
     #card-view ~ .meta { position: static; flex-wrap: wrap; margin: 0 8px 24px; color: var(--text); }
-    #card-view ~ .meta #scores { font-size: .8rem; color: var(--heading); }
 }
 @media (prefers-reduced-motion: reduce) {
     #machine .activity, #id-strip:not([hidden]) { animation: none; }
