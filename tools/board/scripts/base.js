@@ -550,7 +550,7 @@
       const meta = document.createElement('small');
       const date = document.createElement('time');
       date.textContent = v.date;
-      meta.append((i + 1) + '/' + revs.length + ' · ' + v.sha, date);
+      meta.append(v.ordinal + '/' + revs.at(-1).ordinal + ' · ' + v.sha, date);
       const subject = document.createElement('span');
       subject.textContent = v.subject;
       item.append(meta, subject);

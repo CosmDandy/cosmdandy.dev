@@ -1390,11 +1390,24 @@ check('history is dock-only, with shell history still available', await p6.evalu
 await p6.locator('#dock-history').click();
 check('the dock reopens history', await menu.isVisible(), 'timeline');
 
-// Ревизия 58 (в ленте — 59-я) — последняя, где лопасти были на <path>.
+const revisions = JSON.parse(await readFile(join(ROOT, 'history/index.json'), 'utf8'));
+const liveRevision = revisions.at(-1);
+const revisionLabels = await p6.locator('[data-rev] small').evaluateAll(nodes => nodes.map(n => n.firstChild.data));
+check('history uses Git positions and skips unchanged commits', revisionLabels.length === revisions.length &&
+      revisions.some((v, i) => i && v.ordinal > revisions[i - 1].ordinal + 1) &&
+      revisions.every((v, i) => revisionLabels.at(-1 - i) === `${v.ordinal}/${liveRevision.ordinal} · ${v.sha}`),
+      revisionLabels);
+const commitUrl = v => 'https://github.com/CosmDandy/cosmdandy.dev/commit/' + v.sha;
+check('live links to the current commit without an archive payload', !liveRevision.file &&
+      await p6.locator('#revision-link').getAttribute('href') === commitUrl(liveRevision), liveRevision.sha);
+const pathFans = revisions.findIndex(v => v.sha.startsWith('01695b2'));
+if (pathFans < 0) throw new Error('Missing archived path fan blades');
 const beforeBrowse = await p6.locator('#log').textContent();
-await slide(58);
+await slide(pathFans);
+check('archive links to the selected commit', await p6.locator('#revision-link').getAttribute('href') ===
+      commitUrl(revisions[pathFans]), revisions[pathFans].sha);
 const arch = await p6.evaluate(() => {
-  const el = document.querySelector('#board .fan-blades');
+  const el = document.querySelector('#board path.fan-blades');
   if (!el) return null;
   const b = el.getBoundingClientRect();
   const board = document.getElementById('board').getBoundingClientRect();
@@ -1419,7 +1432,7 @@ await p6.locator('#revision-live').click();
 check('Live restores the board without closing history', !(await rigHas('archive')) && await menu.isVisible(), 'live');
 check('Live restores uptime in both terminals', await p6.locator('.con-rev:visible').count() === 0 &&
       await p6.locator('.con-up:visible').count() === 2, 'uptime');
-await slide(58);
+await slide(pathFans);
 check('returning to a cached revision does not fetch another snapshot', historyRequests.length === 2, historyRequests);
 await p6.locator('#dock-history').click();
 await menu.waitFor({ state: 'hidden' });
@@ -1468,8 +1481,9 @@ await p6.keyboard.up('Shift');
 await p6.locator('#rig.zoom-max').waitFor({ state: 'attached' });
 await p6.evaluate(() => Promise.all(document.querySelector('.stage').getAnimations().map(a => a.finished)));
 await p6.keyboard.press('ArrowRight');
-await p6.waitForFunction(() => document.querySelector('[data-rev="1"][aria-current]') &&
-  !document.querySelector('.chassis.loading'));
+await p6.waitForFunction(sha => document.querySelector('[data-rev][aria-current] small')?.textContent.includes(sha) &&
+  document.querySelector('#revision-link').href.endsWith('/' + sha) && !document.querySelector('.chassis.loading'),
+  revisions[1].sha);
 const archiveFit = await p6.evaluate(width => {
   const board = document.getElementById('board');
   const rect = board.getBoundingClientRect();
@@ -1672,7 +1686,8 @@ await pressPart('#sw4-1');
 await pressPart('#sw3-2');
 await field.clock.runFor(1500);
 check('BMC reset is momentary', await sw('#sw3-2') === 'false' && (await field.locator('#log').textContent()).includes('BMC ready'), 'SW3.2');
-const [oldest] = JSON.parse(await readFile(join(ROOT, 'history/index.json'), 'utf8'));
+const [oldest] = revisions;
+check('J29 keeps the original board', oldest.sha.startsWith('772da08'), oldest.sha);
 await pressPart('#j29-backup');
 await fieldCmd('power on');
 const backup = field.locator('.backup-bios');
