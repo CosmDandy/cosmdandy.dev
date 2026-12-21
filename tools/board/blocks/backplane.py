@@ -231,6 +231,14 @@ def render(cv):
             ((BP_X1 + X_SAS) / 2 - 14, gy + sag, (BP_X1 + X_SAS) / 2 + 14, gy + sag,
              X_SAS + 2, gy),
         )))
+        sx, sy = (BP_X1 + X_SAS) / 2, gy + sag * 0.75
+        harness.append(
+            '<g class="heat-shrink">'
+            f'<rect x="{sx-13}" y="{sy-4}" width="26" height="8" rx="1" fill="#929583" stroke="#111c20"/>'
+            f'<path d="M{sx-12} {sy-3}h24" stroke="#d5d4bd" stroke-width="0.7"/>'
+            f'<path d="M{sx-11} {sy-3}v6m22 -6v6m-23 0h24" stroke="#596057" fill="none"/>'
+            f'<text x="{sx}" y="{sy+1.7}" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" '
+            f'font-size="5" fill="#101a1e">BP-P{k + 2}</text></g>')
     cv.add('<g class="decor">' + ''.join(ports) + '</g>')
     cv.add('<g class="decor harness">' + ''.join(harness) + '</g>')
     cv.add('<g class="decor">'

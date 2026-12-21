@@ -16,7 +16,9 @@ space more.
 BOUNDS = (0, 0, 168, 863)
 
 from board.geom import BAY_DEPTH, BAY_TOP, FRONT_W, X_FRONT, H
-from board.ink import hit, mono
+from board.ink import barcode, hit, mono
+from board.revision import BOARD_SN
+from board.spec import FIRMWARE
 from board.lamps import act_led, fault_mark, glow, id_mark, square_led
 from board.metal import hexgrid
 from board.palette import GLOW_TINT
@@ -41,6 +43,71 @@ TAB_X, TAB_Y, TAB_W, TAB_H = X_FRONT + 8, 20, BAY_DEPTH - 12, 150
 SHEET_D = (f'M{X_FRONT+4} 6 H{X_FRONT+FRONT_W-4} a4 4 0 0 1 4 4 V{H-12} '
            f'a4 4 0 0 1 -4 4 H{X_FRONT+BAY_DEPTH} V{BAY_TOP} H{X_FRONT+4} '
            f'a4 4 0 0 1 -4 -4 V10 a4 4 0 0 1 4 -4 Z')
+
+
+COSMDANDY_QR = (
+    '1111111011011100001111111',
+    '1000001010101100101000001',
+    '1011101000001100101011101',
+    '1011101010111110101011101',
+    '1011101000000011101011101',
+    '1000001001110110101000001',
+    '1111111010101010101111111',
+    '0000000011000010100000000',
+    '1011011101001010101001011',
+    '1100010011110000100100010',
+    '1001101001011000001100000',
+    '1111100111000111011101100',
+    '0000001111100110011010111',
+    '0101110001010001101110001',
+    '0100001000101010000010110',
+    '1011010001001001010110001',
+    '0001011101110110111111111',
+    '0000000010101000100010101',
+    '1111111010011110101010111',
+    '1000001010001001100010011',
+    '1011101000111100111111010',
+    '1011101011001101011011111',
+    '1011101011111101011010110',
+    '1000001001100000011010100',
+    '1111111011001010011111111',
+)
+
+
+def service_tag():
+    mac = FIRMWARE['mac']
+    qr = ''.join(f'M{x} {y}h1v1h-1z' for y, row in enumerate(COSMDANDY_QR)
+                 for x, bit in enumerate(row) if bit == '1')
+    bars = barcode(19, 124, mac, 13, bars=35, pitch=2.5, thin=0.8, thick=1.6, fill='#101819')
+    return f'''<g font-family="monospace" font-weight="bold">
+  <rect x="6" y="172" width="120" height="24" rx="3" fill="#070c0f" stroke="#39454a"/>
+  <path d="M9 177h113M9 191h113" stroke="#233037"/>
+  <clipPath id="tag-slot"><path d="M6 6h-120v169H6Z"/></clipPath>
+  <g clip-path="url(#tag-slot)">
+    <g id="service-tag-card" class="tag-slide" aria-hidden="true">
+      <path d="M14 11H128V179H6V19Z" fill="#283b44" stroke="#70848a"/>
+      <path d="M10 24V165M114 14V165" stroke="#12242a" stroke-width="2"/>
+      <rect x="13" y="16" width="99" height="152" rx="3" fill="#fffef6"/>
+      <path class="tag-qr" transform="translate(25 28) scale(3)" d="{qr}" fill="#000" shape-rendering="crispEdges"/>
+      <g fill="#101819" text-anchor="middle">
+        <text x="62.5" y="120" font-size="12">S/N {BOARD_SN}</text>
+        {bars}
+        <text x="62.5" y="148" font-size="9" letter-spacing="1">BMC MAC</text>
+        <text x="62.5" y="161" font-size="9">{mac}</text>
+      </g>
+    </g>
+  </g>
+  <g id="service-tag" class="tag-slide" role="button" tabindex="0" aria-expanded="false"
+     aria-label="Service tag" aria-controls="service-tag-card" aria-describedby="service-tag-card">
+    <title>Pull service tag</title>
+    <rect class="tag-grip" x="6" y="173" width="114" height="22" rx="4" fill="#164c65" stroke="#5495ac"/>
+    <path d="M11 175H115" stroke="#96d7de" opacity=".4"/>
+    <path d="M10 193H116" stroke="#0d2934" stroke-width="2"/>
+    <path class="tag-arrow" d="M23 179l-6 5 6 5m-6-5h12" fill="none" stroke="#aee6ee" stroke-width="2"/>
+    <text x="64" y="188" text-anchor="middle" font-size="11" fill="#e3f4ef">ID TAG</text>
+    <path d="M96 179v10m4-10v10m4-10v10m4-10v10" stroke="#85b7c2" stroke-width="2"/>
+  </g>
+</g>'''
 
 
 def render(cv):
@@ -202,3 +269,4 @@ def render(cv):
         net.append(act_led(p + 21, cx + 2, net_y + 2 + p * 11, 1.9, color, salt=3, aux=aux))
     cv.add(f'<g class="decor">{"".join(net)}'
            f'{mono(TAB_X + TAB_W / 2, TAB_Y + TAB_H - 8, "LIGHT PATH", 6.5, op=0.34)}</g>')
+    cv.add(service_tag())

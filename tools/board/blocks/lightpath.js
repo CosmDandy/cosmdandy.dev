@@ -2,6 +2,7 @@
   const lpTab = document.getElementById('lp-tab');
   function toggleLp() {
     const on = rig.classList.toggle('lp-open');
+    if (on && rig.classList.contains('tag-open')) setServiceTag(false);
     document.getElementById('dock-diagnostics').setAttribute('aria-pressed', String(on));
     line(on ? 'light path: extended' : 'light path: retracted', 'muted');
   }

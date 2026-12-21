@@ -16,7 +16,7 @@
         // которого есть щелчок: радиатор снимают винтами, процессор просто
         // вынимают из рамки, а рычаг срывается с зацепа.
         sfx('chk');
-        line('removed: процессор CPU' + n + ' · LGA 4677 socket open', 'warn');
+        line('removed: процессор CPU' + n + ' · ' + HW.cpu.socket + ' socket open', 'warn');
       } else {
         el.classList.remove('pulled', 'opened');
         sfxMove(el, 'in');

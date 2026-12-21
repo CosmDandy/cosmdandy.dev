@@ -39,3 +39,14 @@
      ones: that pair has higher specificity, so there is nothing to argue
      about. */
   .sq-led { fill-opacity: 0; transition: fill-opacity 0.15s steps(1, end); }
+
+  #service-tag { cursor: pointer; outline: none; }
+  #service-tag-card { pointer-events: none; }
+  #service-tag:is(:hover, :focus-visible) .tag-grip { fill: #206783; stroke: #b6f3f6; stroke-width: 2; }
+  .tag-slide { transition: transform 0.34s cubic-bezier(0.25, 0.7, 0.25, 1); }
+  .rig.tag-open .tag-slide { transform: translateX(-114px); }
+  .rig.tag-open .tag-arrow { transform: translateX(46px) scaleX(-1); }
+  .rig.lp-open .tag-slide { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .tag-slide { transition: none; }
+  }

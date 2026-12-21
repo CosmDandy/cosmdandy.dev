@@ -115,6 +115,13 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  const rma = {
+    opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
+    replacement: HW.bay.find(b => b.bay === 5).serial,
+  };
+  selAdd(rma.opened + '  RMA: bay 4 retired ' + rma.retired, 'muted');
+  selAdd(rma.closed + '  RMA closed: bay 5 installed ' + rma.replacement, 'ok');
+
   cmd({
     name: 'sel', group: 'СОСТОЯНИЕ', brief: 'журнал событий; чтение снимает защёлку',
     usage: 'sel',
@@ -248,23 +255,40 @@
     return out;
   }
 
+  const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
+  const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
+
   cmd({
-    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'накопители в корзине', usage: 'nvme list',
-    complete: function (argv, i) { return i === 1 ? ['list'] : []; },
+    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'NVMe inventory and SMART health', usage: nvmeUsage,
+    help: ['Use a controller or its namespace: /dev/nvme0 or /dev/nvme0n1.',
+           'For replacement history, run sel or cat ~/rma.txt.'],
+    complete: function (argv, i) {
+      if (i === 1) return ['list', 'smart-log'];
+      if (i !== 2 || argv[1] !== 'smart-log') return [];
+      return nvmeDrives.flatMap(({ b, path }) => fsBayPulled(b.bay) ? [] : [path, path + 'n1']);
+    },
     run: function (ctx) {
-      if (ctx.args[0] && ctx.args[0] !== 'list') return [{ t: 'nvme list', c: 'warn' }];
-      const gone = pulledNums('.bay.pulled', 'unit');
-      const pulledIds = new Set();
-      chassis.querySelectorAll('.bay.pulled').forEach(function (el) {
-        pulledIds.add(Number(String(el.dataset.unit).replace('hdd', '')));
-      });
-      return HW.bay.filter(function (b) { return !b.filler; }).map(function (b) {
-        if (pulledIds.has(b.bay) || gone.has(b.bay)) {
-          return { t: '/dev/nvme' + b.bay + '  —  removed', c: 'warn' };
-        }
-        return { t: '/dev/nvme' + b.bay + '  ' + b.model.padEnd(21) + b.tb + ' TB  '
-                    + b.life + '% life', c: b.kind === 'Optane' ? 'ok' : 'muted' };
-      });
+      const [action = 'list', device] = ctx.args;
+      if (action === 'list' && ctx.args.length <= 1) {
+        return nvmeDrives.map(function ({ b, path }) {
+          const slot = path + ' bay ' + b.bay + '  ';
+          if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
+          return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
+        });
+      }
+      if (action !== 'smart-log' || ctx.args.length !== 2) return [{ t: nvmeUsage, c: 'warn' }];
+      if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
+      const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
+      if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
+      const b = drive.b;
+      return [
+        { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
+        { t: 'serial_number     : ' + b.serial },
+        { t: 'critical_warning  : 0x00' },
+        { t: 'percentage_used   : ' + (100 - b.life) + '%' },
+        { t: 'power_on_hours    : ' + b.power_on_hours },
+        { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },
+      ];
     },
   });
 
