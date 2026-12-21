@@ -1,0 +1,90 @@
+#lab-launch {
+    pointer-events: auto;
+    cursor: pointer;
+    border: 0;
+    background: none;
+    padding: 12px 0;
+    margin: -12px 0;
+    font: inherit;
+    color: inherit;
+}
+#lab-launch:hover { color: var(--heading); }
+body.zoom #lab-launch { visibility: hidden; }
+#lab-launch[hidden] + .meta-sep { display: none; }
+#lab {
+    margin: auto;
+    width: min(96vw, 700px);
+    max-width: none;
+    height: min(90dvh, 756px);
+    max-height: none;
+    padding: 0;
+    border: 1px solid #426067;
+    border-radius: 14px;
+    background: #0a191e;
+    color: #b6cdd0;
+    font: 14px/1.5 ui-monospace, monospace;
+    text-align: left;
+    box-shadow: 0 16px 70px #0007;
+    color-scheme: dark;
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+#lab[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#lab::backdrop { background: #020c11c9; }
+#lab > header, #lab > nav, #lab .lab-row { display: flex; align-items: center; gap: 8px; }
+#lab > header { padding: 8px 14px; justify-content: space-between; background: #10282e; }
+#lab h2 { font: 600 18px/1.3 Inter, sans-serif; color: #effdfc; }
+#lab > header small { display: block; color: #90b4b8; font: 12px/1.5 ui-monospace, monospace; }
+#lab > header button { font-size: 22px; min-width: 44px; }
+#lab > nav { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); padding: 8px; gap: 4px; border-bottom: 1px solid #274048; }
+#lab > nav button { padding: 5px 1px; font-size: 13px; }
+#lab button, #lab input, #lab select {
+    min-height: 42px;
+    max-width: 100%;
+    border: 1px solid #38575e;
+    border-radius: 7px;
+    background: #12282e;
+    padding: 6px 10px;
+    font: inherit;
+    color: #e4f4f3;
+}
+#lab button, #lab summary, #lab select { cursor: pointer; }
+#lab button:hover:not(:disabled), #lab button[aria-pressed=true] { border-color: #3ab4a9; background: #144140; color: #a4ffea; }
+#lab button:disabled { opacity: .48; cursor: default; }
+#lab :focus-visible { outline: 2px solid #a1e2d9; outline-offset: 1px; }
+#lab > section { overflow-y: auto; overscroll-behavior: contain; padding: 14px; overflow-wrap: anywhere; scrollbar-width: thin; }
+#lab > output { color: #99c1c6; border-top: 1px solid #274048; padding: 8px 14px; font-size: 12px; overflow-wrap: anywhere; }
+#lab h3, #lab h4 { color: #ecfaf8; margin-bottom: 6px; }
+#lab p, #lab .lab-row { margin: 6px 0; }
+#lab .lab-row { flex-wrap: wrap; }
+#lab .lab-card { display: block; padding: 12px; margin: 9px 0; background: #0e2228; border: 1px solid #2e4950; border-radius: 9px; }
+#lab .lab-warn { color: #ffc474; }
+#lab .lab-ok, #lab a { color: #66e4ce; }
+#lab pre { color: #cde2e4; background: #061318; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, monospace; }
+@media (max-width: 650px) {
+    #lab { height: min(94dvh, 840px); font-size: 13px; }
+    #lab > nav { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    #lab > section { padding: 10px; }
+    #lab button { min-height: 44px; }
+    #lab .lab-card { padding: 9px; }
+    #lab input { font-size: 16px; }
+    #lab-launch + .meta-sep ~ a + .meta-sep { display: none; }
+    #lab-launch ~ span:last-child { flex-basis: 100%; text-align: center; }
+}
+@media (max-height: 420px) {
+    #lab { height: 98dvh; }
+    #lab > header small { display: none; }
+    #lab > header, #lab > nav { padding-block: 3px; }
+    #lab > nav { display: flex; overflow: auto; }
+    #lab > nav button { padding-inline: 8px; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    #lab[open] { animation: lab-enter .18s ease-out; }
+}
+@keyframes lab-enter { from { opacity: 0; transform: translateY(10px); } }
+.rig .psu.no-input :is(.led, .led.aux), .rig .port-locator.link-down:not(.locating) :is(.led-link, .led-act),
+.rig .bay.failed .led-act { animation: none; fill-opacity: .08; }
+.rig .psu.no-input .fan-blades { animation-play-state: paused; }
+.rig.on .bay.failed .led:not(.halo) { fill: #ff9a37; fill-opacity: 1; animation: none; }
+.rig.on.halted .bay .led-act { fill-opacity: .08; animation: none; }
+#lab-launch[data-fault]::before { content: '● '; color: #e9a848; }
