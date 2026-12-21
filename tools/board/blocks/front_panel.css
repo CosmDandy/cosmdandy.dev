@@ -50,6 +50,7 @@
     transform-origin: top left; filter: drop-shadow(4px 8px 10px #0009);
   }
   body:has(#contact-card[open]) .tag-slide { opacity: 0; }
+  body:has(#contact-card[open]) .rig.zoom .rig-body { will-change: transform; }
   #contact-card::backdrop { background: rgb(0 10 14 / 30%); }
   #contact-card svg, #contact-card button { display: block; width: 100%; }
   #contact-card button { background: none; border: 0; padding: 0; cursor: zoom-out; }

@@ -780,6 +780,24 @@ check('narrowing releases zoom and scrolling', await inspect.evaluate(() =>
 await inspect.setViewportSize({ width: 821, height: 950 });
 await inspect.locator('body.view-rig #board').waitFor();
 check('resizing reuses the loaded board', (await rigAssets(inspect)).length === 3, JSON.stringify(await rigAssets(inspect)));
+await inspect.locator('#service-tag').press('Enter');
+const tagReturn = await inspect.locator('#scan-contact').evaluate(async trigger => {
+  trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const card = document.getElementById('contact-card');
+  const [zoom] = card.getAnimations();
+  await zoom.finished;
+  const box = card.getBoundingClientRect();
+  const cursor = y => getComputedStyle(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * y)).cursor;
+  const cursors = [cursor(0.3), cursor(0.6), cursor(0.94)];
+  card.querySelector('button').click();
+  await zoom.ready;
+  zoom.currentTime = zoom.effect.getTiming().duration / 2;
+  return { cursors, reversing: card.open && zoom.playbackRate < 0, scale: card.getBoundingClientRect().width / box.width };
+});
+check('only the enlarged QR hides the cursor', tagReturn.cursors.join() === 'none,zoom-out,pointer', tagReturn.cursors);
+check('the tag shrinks before the dialog closes', tagReturn.reversing && tagReturn.scale > 0 && tagReturn.scale < 1,
+      JSON.stringify(tagReturn));
+await inspect.locator('#contact-card[open]').waitFor({ state: 'hidden' });
 await inspect.close();
 
 // 29. Звук. Обещание одно и жёсткое: пока гость сам не нажал кнопку, страница

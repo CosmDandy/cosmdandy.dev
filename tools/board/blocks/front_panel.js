@@ -114,6 +114,7 @@
   const serviceTag = document.getElementById('service-tag');
   const scanContact = document.getElementById('scan-contact');
   const contactCard = document.getElementById('contact-card');
+  let tagZoom;
   function fitContactTag() {
     const plate = document.getElementById('tag-plate').getBoundingClientRect();
     const grip = serviceTag.getBoundingClientRect();
@@ -127,23 +128,35 @@
       top: (bottom ? innerHeight - y - width * 186 / 116 : y) + 'px',
       width: width + 'px', transformOrigin: (right ? 'right' : 'left') + (bottom ? ' bottom' : ' top')
     });
-    return grip.width / width;
+    contactCard.style.setProperty('--tag-scale', grip.width / width);
   }
   onBoard('scan-contact', function () {
     hideLinkHint();
     rig.querySelectorAll('.tag-slide').forEach(el => el.getAnimations().forEach(a => a.finish()));
-    const scale = fitContactTag();
+    fitContactTag();
     contactCard.showModal();
-    if (!reduced) contactCard.animate([{ transform: `scale(${scale})` }, { transform: 'none' }],
-                                     { duration: 220, easing: 'ease-out' });
+    if (!reduced) tagZoom = contactCard.animate(
+      { transform: ['scale(var(--tag-scale))', 'none'] },
+      { duration: 220, easing: 'ease-out', fill: 'backwards' });
   });
+  function hideContactTag() {
+    tagZoom?.cancel();
+    contactCard.close();
+  }
   window.addEventListener('resize', function () {
     if (!contactCard.open) return;
-    if (wide.matches) fitContactTag(); else contactCard.close();
+    if (wide.matches) fitContactTag(); else hideContactTag();
   });
-  contactCard.addEventListener('click', function (e) {
-    if (!e.target.closest('a')) contactCard.close();
-  });
+  function closeContactTag(e) {
+    if (e.target.closest('a')) return;
+    e.preventDefault();
+    if (!tagZoom?.currentTime) return hideContactTag();
+    if (tagZoom.onfinish) return;
+    tagZoom.onfinish = hideContactTag;
+    tagZoom.reverse();
+  }
+  contactCard.addEventListener('cancel', closeContactTag);
+  contactCard.addEventListener('click', closeContactTag);
   function setServiceTag(open) {
     scanContact.tabIndex = open ? 0 : -1;
     serviceTag.querySelector('.tag-label').textContent = open ? 'CLICK QR' : 'ID TAG';
