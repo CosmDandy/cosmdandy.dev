@@ -491,7 +491,7 @@
     if (!blade) return nom;
     const d = parseFloat(getComputedStyle(blade).animationDuration);
     if (!isFinite(d) || d <= 0) return nom;
-    return nom * (SPIN_NOM / d);
+    return nom * (SPIN_NOM / d) * fanRate;
   }
 
   function bladePass() {
@@ -1174,6 +1174,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const control = e.target.closest('.service-control');
+      if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
         // Наведение на узел — работа с узлом, приближение тут ни при чём.
         if (screenOpen() || drag?.moved || e.target.closest('a, [role="button"]') ||
@@ -1229,6 +1231,7 @@
     log.appendChild(d);
     while (log.children.length > 400) log.removeChild(log.firstChild);
     log.scrollTop = log.scrollHeight;
+    return d;
   }
 
 
@@ -1408,11 +1411,23 @@
   // and pressing it does nothing; standby — ready to be switched on; on —
   // running.
   function setPower(mode) {
+    if (mode === 'standby') {
+      clearTimeout(pendingPower);
+      clearTimeout(pendingPost);
+    }
     rig.classList.remove('init', 'standby', 'on');
     rig.classList.add(mode);
   }
 
+  let pendingPost, pendingPower;
+  function schedulePowerOn(delay) {
+    clearTimeout(pendingPower);
+    pendingPower = wait(delay, powerOn);
+  }
+
   function powerOn() {
+    clearTimeout(pendingPower);
+    if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
     // сборки: включать нечем, пока не вставлен хотя бы один блок питания.
     if (rig.classList.contains('blackout')) {
@@ -1436,11 +1451,24 @@
     // The order is exactly what you see in the flesh: first the network card
     // brings its link up, then the BMC starts beating, and only after that
     // does the host start.
-    wait(90, function () { rig.classList.add('net'); line('nic · link up 25G', 'ok'); });
-    wait(220, function () { rig.classList.add('bmc'); line('BMC 2.14 · heartbeat', 'ok'); });
+    wait(90, function () {
+      if (!state.powered) return;
+      rig.classList.add('net');
+      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
+    });
+    wait(220, function () {
+      if (!state.powered || rig.classList.contains('bmc-reset')) return;
+      rig.classList.add('bmc');
+      line('BMC ' + HW.fw.bmc + ' · heartbeat', 'ok');
+    });
     // Экран поднимется через секунду, и подписи ждут его с этой самой минуты:
     // иначе они успевали проступить в промежутке между концом сборки и
     // самотестом — и тут же прятались под приехавшим экраном.
+    if (serviceSwitch('j29')) {
+      bootBackup();
+      tick();
+      return;
+    }
     if (!reduced) rig.classList.add('tags-off');
     // Контрольный индикатор начинает считать вместе с хостом, а не вместе с
     // экраном: на живой машине коды бегут ещё до того, как появится картинка.
@@ -1450,7 +1478,7 @@
     // читалась не выдержкой, а зависанием — гость успевал нажать ещё раз.
     // Писк спикера идёт вместе с картинкой самотеста, а не с нажатием кнопки:
     // на живой машине он и означает, что POST прошёл.
-    wait(320, function () { sfx('beep'); runPost(); });
+    pendingPost = wait(320, function () { sfx('beep'); runPost(); });
     tick();
   }
 
@@ -1491,10 +1519,33 @@
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleIdentify(); }
   });
 
+  const serviceTag = document.getElementById('service-tag');
+  function setServiceTag(open) {
+    rig.classList.toggle('tag-open', open);
+    serviceTag.setAttribute('aria-expanded', String(open));
+    serviceTag.querySelector('title').textContent = open ? 'Stow service tag' : 'Pull service tag';
+    document.getElementById('service-tag-card').setAttribute('aria-hidden', String(!open));
+  }
+  function toggleServiceTag() {
+    if (rig.classList.contains('lp-open')) toggleLp();
+    const open = !rig.classList.contains('tag-open');
+    setServiceTag(open);
+    if (open && rig.classList.contains('zoom')) rigBody.scrollTo(0, 0);
+    sfx('click');
+  }
+  serviceTag.addEventListener('click', toggleServiceTag);
+  serviceTag.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) toggleServiceTag();
+    }
+  });
+
   // ── Light Path Diagnostics ─────────────────────────────────────────────
   const lpTab = document.getElementById('lp-tab');
   function toggleLp() {
     const on = rig.classList.toggle('lp-open');
+    if (on && rig.classList.contains('tag-open')) setServiceTag(false);
     document.getElementById('dock-diagnostics').setAttribute('aria-pressed', String(on));
     line(on ? 'light path: extended' : 'light path: retracted', 'muted');
   }
@@ -1774,17 +1825,21 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
+    updateThermal(on);
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
     for (const shell of shells) {
       shell.uptime.textContent = time;
-      if (shell.monitor.hidden) continue;
+      if (shell.monitor.hidden && !shell.stress) continue;
       if (!on) closeTop(shell);
       else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
                !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
-        sample ||= topSample(s);
-        renderTop(shell.monitor, sample, time);
+        if (shell.stress) renderStress(shell.stress);
+        else {
+          sample ||= topSample(s);
+          renderTop(shell.monitor, sample, time);
+        }
       }
     }
   }
@@ -1821,6 +1876,7 @@
     const on = rig.classList.toggle('service');
     sfx('click');
     serviceTools.inert = !on || screenOpen();
+    syncServiceControls();
     if (on && !rig.classList.contains('zoom')) startTerminals();
     line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
@@ -1857,6 +1913,157 @@
     updateFault();
   }
   onBoard('svc-switch', toggleService);
+
+  const serviceControls = liveBoard.querySelectorAll('.service-control');
+  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly)') && !screenOpen();
+  const serviceSwitch = id => liveBoard.querySelector('#' + id).getAttribute('aria-pressed') === 'true';
+
+  function syncServiceControls() {
+    const enabled = rig.matches('.service.lid-off');
+    for (const control of serviceControls) {
+      if (!control.classList.contains('boot-row')) control.tabIndex = enabled ? 0 : -1;
+    }
+  }
+
+  function setSwitch(id, on) {
+    liveBoard.querySelector('#' + id).setAttribute('aria-pressed', String(on));
+  }
+
+  function serviceHint(control, x, y, message) {
+    if (!serviceReady()) return;
+    const id = control.id;
+    const label = id.startsWith('j29')
+      ? 'J29 · ' + (serviceSwitch('j29') ? '2–3 BACKUP' : '1–2 PRIMARY')
+      : control.getAttribute('aria-label') + (serviceSwitch(id) ? ' · ON' : ' · OFF');
+    const action = id.startsWith('j29')
+      ? state.powered ? 'Power off to move jumper' : 'Select pins, then power on'
+      : id === 'sw3-1' ? 'Power off · confirmation required' : 'Click to switch';
+    placeHint(message || label + ' · ' + action, x, y);
+  }
+
+  function selectBios(backup) {
+    setSwitch('j29', backup);
+    setSwitch('j29-primary', !backup);
+    setSwitch('j29-backup', backup);
+    return 'J29 · ' + (backup ? '2–3 BACKUP' : '1–2 PRIMARY');
+  }
+
+  function pulseSwitch(id, done) {
+    setSwitch(id, true);
+    window.setTimeout(function () {
+      setSwitch(id, false);
+      if (done) done();
+    }, 1400);
+  }
+
+  function flipServiceSwitch(id) {
+    if (id.startsWith('j29')) {
+      if (state.powered) return 'Power off to move J29';
+      const backup = id === 'j29' ? !serviceSwitch(id) : id === 'j29-backup';
+      return selectBios(backup) + ' · Power on to boot';
+    }
+    if (id === 'sw3-1') {
+      if (state.powered) return 'Power off to clear CMOS';
+      if (serviceSwitch('sw4-1')) return 'Turn off SW4.1 write protection first';
+      if (serviceSwitch(id) || !window.confirm('Reset simulated BIOS settings to defaults? Passwords and console data will be kept.')) return;
+      nv = { ...cloneNv(NV_DEFAULT), adminPw: nv.adminPw, powerOnPw: nv.powerOnPw };
+      bootNext = null;
+      saveNv();
+      applyNvEffects();
+      pulseSwitch(id);
+      selAdd('SW3.1 · CMOS defaults restored', 'warn');
+      return 'CMOS defaults restored';
+    }
+    if (id === 'sw3-2') {
+      if (rig.matches('.blackout, .init')) return 'BMC unavailable';
+      if (serviceSwitch(id)) return;
+      rig.classList.remove('identify', 'bmc');
+      rig.classList.add('bmc-reset');
+      selAdd('SW3.2 · BMC reset', 'warn');
+      pulseSwitch(id, function () {
+        rig.classList.remove('bmc-reset');
+        if (rig.matches('.blackout')) return;
+        if (state.powered) rig.classList.add('bmc');
+        line('BMC ready · heartbeat restored', 'ok');
+      });
+      return 'BMC restarting · host unchanged';
+    }
+    const on = !serviceSwitch(id);
+    setSwitch(id, on);
+    if (id === 'sw3-3') return 'AC recovery · ' + (on ? 'follow BIOS policy' : 'stay off');
+    if (id === 'sw4-1') return 'BIOS writes ' + (on ? 'locked' : 'enabled');
+    if (on) disarmWatchdog();
+    return 'ME watchdog · ' + (on ? 'disabled' : 'follow BIOS policy');
+  }
+
+  for (const control of serviceControls) {
+    onBoard(control.id, function () {
+      if (!serviceReady()) return;
+      sfx('click');
+      const message = flipServiceSwitch(control.id);
+      if (!message) return;
+      line(message, 'warn');
+      const rect = control.getBoundingClientRect();
+      serviceHint(control, rect.left, rect.top, message);
+    });
+  }
+
+  async function bootBackup() {
+    disarmWatchdog();
+    hideLinkHint();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'backup-bios';
+    dialog.setAttribute('aria-label', 'J29 · Backup BIOS');
+    dialog.innerHTML = '<header><strong>J29 · BACKUP BIOS</strong><span role="status">Loading first board…</span>' +
+      '<button type="button">Return to primary · Esc</button></header><img alt="First board revision">';
+    const status = dialog.querySelector('span');
+    const image = dialog.querySelector('img');
+    const request = new AbortController();
+    const { signal } = request;
+    const timeout = window.setTimeout(() => request.abort(), 10000);
+    function holdKeys(e) {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); exit(); }
+    }
+    function exit() {
+      window.removeEventListener('keydown', holdKeys, true);
+      request.abort();
+      if (image.src) URL.revokeObjectURL(image.src);
+      dialog.close();
+      dialog.remove();
+      line(selectBios(false) + ' · live board restored', 'ok');
+    }
+    dialog.querySelector('button').onclick = exit;
+    window.addEventListener('keydown', holdKeys, true);
+    dialog.oncancel = function (e) { e.preventDefault(); exit(); };
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    try {
+      const index = await fetch('history/index.json', { signal });
+      if (!index.ok) throw new Error('Missing history');
+      const [first] = await index.json();
+      if (!/^[\w-]+\.svg$/.test(first.file) || !/^[a-f0-9]+$/.test(first.sha) ||
+          !/^-?\d+ -?\d+ [1-9]\d* [1-9]\d*$/.test(first.viewBox)) throw new Error('Invalid revision');
+      const res = await fetch('history/' + first.file, { signal });
+      if (!res.ok) throw new Error('Missing board');
+      const markup = await res.text();
+      if (!markup.includes('<rect')) throw new Error('Invalid board');
+      signal.throwIfAborted();
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + first.viewBox + '">' +
+        '<style>.callout,.fault,.fault-sys,.led-id{display:none}.lp{fill-opacity:.07}</style>' + markup + '</svg>';
+      image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      await image.decode();
+      if (!dialog.open) return;
+      status.textContent = 'First board · ' + first.sha;
+      line('Backup BIOS · ' + first.sha, 'ok');
+    } catch (err) {
+      if (!dialog.open) return;
+      status.textContent = 'Archive unavailable. Return to the live board.';
+      line('Backup BIOS · archive unavailable', 'warn');
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
   // Выйти из сервисного режима нужно уметь всегда, а выключатель нарисован на
   // плате — то есть ровно там, где схемы может и не оказаться. Два запасных
@@ -1898,6 +2105,26 @@
     test: function (el) { return el.dataset.fan !== undefined; },
     name: function (el) { return 'fan ' + (Number(el.dataset.fan) + 1); },
   });
+
+  let fanRate = 1;
+  function tuneBlade(blade) {
+    for (const animation of blade.getAnimations()) {
+      if (animation.animationName === 'spin') animation.updatePlaybackRate(fanRate);
+    }
+  }
+
+  chassis.addEventListener('animationstart', function (e) {
+    if (fanRate !== 1 && e.animationName === 'spin' && e.target.matches('.fan .fan-blades')) tuneBlade(e.target);
+  });
+
+  function updateFanSpeed(nv) {
+    const base = fanBaseRpm(nv);
+    const rate = fanRpmNow(nv, base) / base;
+    if (fanRate === rate) return;
+    fanRate = rate;
+    if (!chassis.classList.contains('idle') || rate === 1) chassis.querySelectorAll('.fan .fan-blades').forEach(tuneBlade);
+    humTune(false);
+  }
   PICKS.push({
     test: function (el) { return el.dataset.dimm !== undefined; },
     name: function (el) { return 'dimm ' + el.dataset.dimm; },
@@ -1976,7 +2203,7 @@
         // которого есть щелчок: радиатор снимают винтами, процессор просто
         // вынимают из рамки, а рычаг срывается с зацепа.
         sfx('chk');
-        line('removed: процессор CPU' + n + ' · LGA 4677 socket open', 'warn');
+        line('removed: процессор CPU' + n + ' · ' + HW.cpu.socket + ' socket open', 'warn');
       } else {
         el.classList.remove('pulled', 'opened');
         sfxMove(el, 'in');
@@ -2469,6 +2696,10 @@
   }
 
   function exitTerminal() {
+    if (activeShell.stress) {
+      stopStress(activeShell, 'session closed');
+      tick();
+    }
     if (shells.length === 1) {
       activeShell.ended = true;
       svcOn(false);
@@ -2509,7 +2740,15 @@
   }
 
   function fitTerminal(shell) {
-    if (!shell.terminal.hidden) placeTerminal(shell.terminal, terminalBounds(shell));
+    if (shell.terminal.hidden) return;
+    const frame = terminalBounds(shell);
+    for (const port of locators.keys()) {
+      const { left, right, top, bottom } = port.getBoundingClientRect();
+      if (frame.x >= right || frame.x + frame.width <= left || frame.y >= bottom || frame.y + frame.height <= top) continue;
+      frame.width = Math.min(frame.width, left - dockSpace - margin);
+      frame.x = left - frame.width - margin;
+    }
+    placeTerminal(shell.terminal, frame);
   }
 
   function maximizeTerminal(on) {
@@ -2622,6 +2861,63 @@
     focusTerminal();
   });
 
+  function renderStress({ row, end }) {
+    const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    row.textContent = [left + 's', 'CPU ' + metric('cpu').text, metric('power').text,
+                       metric('temp').text, fanRpmNow(nvBag()) + ' RPM'].join(' · ');
+  }
+
+  function stopStress(shell, reason) {
+    clearTimeout(shell.stress.timer);
+    shell.stress = null;
+    shell.prompt.readOnly = false;
+    shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
+    line('stress-ng: ' + reason, 'muted', shell.log);
+  }
+
+  const stressUsage = 'stress-ng --cpu 0 --timeout 20s';
+  cmd({
+    name: 'stress-ng', group: 'СОСТОЯНИЕ', brief: 'Simulate CPU load and watch cooling',
+    usage: stressUsage, needs: 'power', sink: true,
+    help: ['--cpu N: worker count (0 = all logical CPUs).',
+           '--timeout Ns: 1–3600 seconds (default 20s).',
+           'Ctrl+C stops this run. Use + to watch top or sensors in another terminal.'],
+    complete: function (argv, i) {
+      if (i % 2) return ['--cpu', '--timeout'].filter(flag => !argv.includes(flag));
+      return argv[i - 1] === '--cpu' ? ['0'] : ['20s'];
+    },
+    run: function ({ args, nv }) {
+      const shell = activeShell;
+      if (shell.stress) return [{ t: 'stress-ng: already running here', c: 'warn' }];
+      let workers, seconds;
+      for (let i = 0; i < args.length; i += 2) {
+        const value = args[i + 1];
+        if (args[i] === '--cpu' && workers === undefined && /^\d+$/.test(value)) workers = Number(value);
+        else if (args[i] === '--timeout' && seconds === undefined && /^\d+s?$/.test(value)) seconds = parseInt(value, 10);
+        else return [{ t: 'Usage: ' + stressUsage, c: 'warn' }];
+      }
+      seconds ??= 20;
+      const { threads } = cpuState(nv);
+      if (!threads) return [{ t: 'stress-ng: no CPUs available', c: 'warn' }];
+      if (workers === undefined || workers > threads || seconds < 1 || seconds > 3600) {
+        return [{ t: 'Usage: ' + stressUsage + ' (0–' + threads + ' workers, 1–3600s)', c: 'warn' }];
+      }
+      workers ||= threads;
+      line('stress-ng: simulating ' + workers + ' CPU workers for ' + seconds + 's', 'ok', shell.log);
+      const row = line('', 'muted', shell.log);
+      const timer = setTimeout(function () {
+        stopStress(shell, 'completed in ' + seconds + 's');
+        tick();
+      }, seconds * 1000);
+      shell.stress = { workers, timer, row, share: 0, cpuSeconds: 0, end: performance.now() + seconds * 1000 };
+      shell.prompt.readOnly = true;
+      shell.prompt.placeholder = 'Ctrl+C to stop';
+      tick();
+      shell.log.scrollTop = shell.log.scrollHeight;
+      return [];
+    },
+  });
+
   function bindPrompt(shell) {
     const { terminal, prompt: promptInput, ghost: ghostRest, history, log } = shell;
     const ghostTyped = terminal.querySelector('.ghost-typed');
@@ -2651,6 +2947,7 @@
 
     terminal.querySelector('form').addEventListener('submit', function (e) {
       e.preventDefault();
+      if (shell.stress) return;
       const raw = promptInput.value.trim();
       promptInput.value = '';
       paintGhost();
@@ -2663,6 +2960,14 @@
     promptInput.addEventListener('scroll', paintGhost);
 
     promptInput.addEventListener('keydown', function (e) {
+      if (shell.stress) {
+        if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          stopStress(shell, '^C interrupted');
+          tick();
+        }
+        return;
+      }
       // We do not hang Ctrl+W: in a browser it closes the tab and cannot be
       // cancelled.
       if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -3118,6 +3423,38 @@
   // computed twice — the gauges in the side column by one formula, the
   // sensors command by another — and the temperatures in them disagreed.
 
+  const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
+
+  function updateThermal(on) {
+    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    const now = performance.now();
+    const nv = nvBag();
+    const { threads, spec } = cpuState(nv);
+    const dt = (now - thermal.at) / 1000;
+    thermal.at = now;
+    const cap = Number(nv.powerLimit) || spec.tdp;
+    const target = thermal.load * cap / spec.tdp;
+    thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
+    thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
+    thermal.workers = 0;
+    for (const shell of shells) {
+      if (!shell.stress) continue;
+      if (!on || !threads) stopStress(shell, 'system unavailable');
+      else {
+        shell.stress.cpuSeconds += shell.stress.share * dt;
+        thermal.workers += shell.stress.workers;
+      }
+    }
+    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    for (const { stress } of shells) {
+      if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
+    }
+    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+      thermal.heat = thermal.fan = 0;
+    }
+    updateFanSpeed(nv);
+  }
+
   function metric(key) {
     const on = rig.classList.contains('on');
     const fansOut = chassis.querySelectorAll('.fan.pulled').length;
@@ -3131,11 +3468,12 @@
     }
     switch (key) {
       case 'cpu': {
-        const v = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const base = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const v = base + (100 - base) * thermal.load;
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + Math.random() * 4;
+        const v = 42 + fansOut * 6 + thermal.heat * 38;
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
@@ -3154,7 +3492,8 @@
         // всё, что не процессоры: платы, накопители, вентиляторы.
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
-        const load = 0.18 + Math.random() * 0.06;
+        const base = 0.18 + Math.random() * 0.06;
+        const load = base + (0.96 - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -3176,8 +3515,12 @@
   // контроллера управления, и заводить здесь вторую таблицу оборотов нельзя —
   // разъедутся рисунок, звук и эта самая команда. Осторожность та же, что у
   // nvBag в term.js: сборка без экрана обязана работать и без него.
-  function fanRpmNow(nv) {
-    try { return fanTargetRpm(nv); } catch (e) { return HW.fan ? HW.fan.rpm_nom : 0; }
+  function fanBaseRpm(nv) {
+    if (counts('.fan.pulled')) return HW.fan.rpm_max;
+    return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
@@ -3230,6 +3573,13 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  const rma = {
+    opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
+    replacement: HW.bay.find(b => b.bay === 5).serial,
+  };
+  selAdd(rma.opened + '  RMA: bay 4 retired ' + rma.retired, 'muted');
+  selAdd(rma.closed + '  RMA closed: bay 5 installed ' + rma.replacement, 'ok');
+
   cmd({
     name: 'sel', group: 'СОСТОЯНИЕ', brief: 'журнал событий; чтение снимает защёлку',
     usage: 'sel',
@@ -3277,6 +3627,8 @@
     name: 'sensors', group: 'СОСТОЯНИЕ', brief: 'температуры, обороты, ватты',
     usage: 'sensors [шаблон]', needs: 'power',
     run: function (ctx) {
+      const cpu = metric('cpu');
+      const temp = metric('temp');
       const out = counts('.fan.pulled');
       const dimm = dimmState();
       // Датчик живёт в самом процессоре, и у вынутого спрашивать нечего. Пока
@@ -3291,14 +3643,15 @@
       const темп = function (n, dv) {
         return снят(n)
           ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
-          : { t: 'CPU' + n + ' Temp      ' + Math.round(metric('temp').v - dv) + ' °C',
-              c: out ? 'warn' : 'ok' };
+          : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
+              c: out || temp.warn ? 'warn' : 'ok' };
       };
       const rows = [
+        { t: 'CPU Load       ' + cpu.text, c: cpu.warn ? 'warn' : 'ok' },
         темп(0, 0),
         темп(1, 2),
         { t: 'Inlet Temp     ' + (21 + Math.round(Math.random() * 2)) + ' °C', c: 'ok' },
-        { t: 'Fan Speed      ' + (fanRpmNow(ctx.nv) + out * 1800) + ' RPM', c: out ? 'warn' : 'ok' },
+        { t: 'Fan Speed      ' + fanRpmNow(ctx.nv) + ' RPM', c: out ? 'warn' : 'ok' },
         { t: 'Fan Policy     ' + fanPolicyNow(ctx.nv), c: 'muted' },
         { t: 'PSU Input      ' + Math.round(metric('power').v) + ' W',
           c: counts('.psu.pulled') ? 'warn' : 'ok' },
@@ -3324,7 +3677,7 @@
       const rows = [];
       for (let n = 0; n < HW.fan.n; n++) {
         if (pulled.has(n)) { rows.push({ t: 'FAN' + (n + 1) + '  —      removed', c: 'warn' }); continue; }
-        const rpm = base + pulled.size * 1800 + Math.round(Math.random() * 400);
+        const rpm = Math.min(HW.fan.rpm_max, base + Math.round(Math.random() * 100));
         rows.push({ t: 'FAN' + (n + 1) + '  ' + rpm + '  RPM  ok', c: 'ok' });
       }
       // Сводной строки здесь нет намеренно: строка на модуль — это контракт,
@@ -3363,23 +3716,40 @@
     return out;
   }
 
+  const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
+  const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
+
   cmd({
-    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'накопители в корзине', usage: 'nvme list',
-    complete: function (argv, i) { return i === 1 ? ['list'] : []; },
+    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'NVMe inventory and SMART health', usage: nvmeUsage,
+    help: ['Use a controller or its namespace: /dev/nvme0 or /dev/nvme0n1.',
+           'For replacement history, run sel or cat ~/rma.txt.'],
+    complete: function (argv, i) {
+      if (i === 1) return ['list', 'smart-log'];
+      if (i !== 2 || argv[1] !== 'smart-log') return [];
+      return nvmeDrives.flatMap(({ b, path }) => fsBayPulled(b.bay) ? [] : [path, path + 'n1']);
+    },
     run: function (ctx) {
-      if (ctx.args[0] && ctx.args[0] !== 'list') return [{ t: 'nvme list', c: 'warn' }];
-      const gone = pulledNums('.bay.pulled', 'unit');
-      const pulledIds = new Set();
-      chassis.querySelectorAll('.bay.pulled').forEach(function (el) {
-        pulledIds.add(Number(String(el.dataset.unit).replace('hdd', '')));
-      });
-      return HW.bay.filter(function (b) { return !b.filler; }).map(function (b) {
-        if (pulledIds.has(b.bay) || gone.has(b.bay)) {
-          return { t: '/dev/nvme' + b.bay + '  —  removed', c: 'warn' };
-        }
-        return { t: '/dev/nvme' + b.bay + '  ' + b.model.padEnd(21) + b.tb + ' TB  '
-                    + b.life + '% life', c: b.kind === 'Optane' ? 'ok' : 'muted' };
-      });
+      const [action = 'list', device] = ctx.args;
+      if (action === 'list' && ctx.args.length <= 1) {
+        return nvmeDrives.map(function ({ b, path }) {
+          const slot = path + ' bay ' + b.bay + '  ';
+          if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
+          return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
+        });
+      }
+      if (action !== 'smart-log' || ctx.args.length !== 2) return [{ t: nvmeUsage, c: 'warn' }];
+      if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
+      const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
+      if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
+      const b = drive.b;
+      return [
+        { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
+        { t: 'serial_number     : ' + b.serial },
+        { t: 'critical_warning  : 0x00' },
+        { t: 'percentage_used   : ' + (100 - b.life) + '%' },
+        { t: 'power_on_hours    : ' + b.power_on_hours },
+        { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },
+      ];
     },
   });
 
@@ -3515,7 +3885,7 @@
       if (arg === 'cycle') {
         if (!state.powered) { powerOn(); return []; }
         powerOff();
-        wait(1000, function () { powerOn(); });
+        schedulePowerOn(1000);
         return [];
       }
       return [{ t: 'power on|off|cycle', c: 'warn' }];
@@ -3527,7 +3897,7 @@
     needs: 'power',
     run: function () {
       powerOff();
-      wait(1200, function () { powerOn(); });
+      schedulePowerOn(1200);
       return [{ t: 'graceful shutdown …', c: 'muted' }];
     },
   });
@@ -3738,9 +4108,9 @@
   function fsLoad(ctx) {
     const n = Math.max(1, fsTotalLogical(ctx));
     const fans = fsFansOut();
-    const base = 0.15 + fans * 0.08;
+    const base = 0.15 + fans * 0.08 + thermal.workers;
     return { averages: [base, base * 0.9, base * 0.75].map(v => v.toFixed(2)),
-             running: fans ? 2 : 1, total: n * 2, last: 1000 + n };
+             running: (fans ? 2 : 1) + thermal.workers, total: n * 2 + thermal.workers, last: 1000 + n };
   }
 
   function fsProcLoadavg(ctx) {
@@ -3806,6 +4176,7 @@
       kids[d.dir] = fsDir({
         name: fsFile(function () { return [{ t: d.name }]; }),
         temp1_input: fsFile(function () {
+          if (state.powered && d.name === 'k10temp') return [{ t: String(Math.round(metric('temp').v * 1000)) }];
           const v = state.powered ? d.base + fo * d.per : Math.round(d.base * 0.4);
           return [{ t: String(v) }];
         }),
@@ -3840,7 +4211,7 @@
         operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
       });
     });
-    if (!fsRiserPulled('1')) {
+    if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
@@ -3881,9 +4252,10 @@
       'zero': fsFile(function () { return []; }, { mode: 'crw-rw-rw-' }),
       'console': fsFile(function () { return []; }, { mode: 'crw--w----' }),
     };
-    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b, idx) {
+    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + idx + 'n1'] = fsFile(function () {
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
+      kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
     });
@@ -3960,7 +4332,7 @@
             { t: '    address ' + (fw.ip || '0.0.0.0') }, { t: '    netmask 255.255.255.0' },
             { t: '' }, { t: 'auto eth1' }, { t: 'iface eth1 inet manual' },
           ];
-          if (!fsRiserPulled('1')) {
+          if (sfpAvailable()) {
             lines.push({ t: '' }, { t: 'auto sfp0' }, { t: 'iface sfp0 inet manual' },
                         { t: '' }, { t: 'auto sfp1' }, { t: 'iface sfp1 inet manual' });
           }
@@ -4027,6 +4399,17 @@
           { t: 'DevOps engineer. This box is a browser prop for the homepage —' },
           { t: 'the paperwork on it (fru, dmidecode-style output) is real.' }, { t: '' },
           { t: 'See links.txt for where to actually find me.' },
+          { t: 'See rma.txt for the filler in bay 4.' },
+        ];
+      }, opts),
+      'rma.txt': fsFile(function () {
+        return [
+          { t: 'CD93-FS1 / Optane P5800X / RMA closed' },
+          { t: rma.opened + '  Bay 4: returned ' + rma.retired + ' (media errors).' },
+          { t: 'Fitted a filler for airflow while the drive was away.' },
+          { t: rma.closed + '  Bay 5: installed replacement ' + rma.replacement + '.' },
+          { t: 'Used the spare slot to test on a different connector.' },
+          { t: 'Self-test passed. Left the filler in bay 4.' },
         ];
       }, opts),
       'links.txt': fsFile(function () {
@@ -4401,6 +4784,118 @@
     },
   });
 
+  function sfpAvailable() {
+    return nvBag().above4g !== 'Disabled' && !fsRiserPulled('1');
+  }
+
+  function netNames() {
+    return Object.keys(fsNetEntries({ HW: HW }));
+  }
+
+  const neighbors = {
+    sfp0: ['leaf-01', 'Ethernet1/24'],
+    sfp1: ['leaf-02', 'Ethernet1/24'],
+    eth0: ['edge-01', 'GigabitEthernet1/0/12'],
+    eth1: ['edge-02', 'GigabitEthernet1/0/12'],
+  };
+
+  cmd({
+    name: 'lldpctl', group: 'NETWORK', needs: 'power',
+    brief: 'Show LLDP neighbors', usage: 'lldpctl [interface]',
+    complete: function (argv, i) { return i === 1 ? netNames() : []; },
+    run: function ({ args }) {
+      const names = netNames();
+      if (args.length > 1) return [{ t: 'Usage: lldpctl [interface]', c: 'err' }];
+      if (args.length && !names.includes(args[0])) return [{ t: 'lldpctl: no such interface', c: 'err' }];
+      const rows = [{ t: 'LLDP neighbors:', c: 'ok' }];
+      (args.length ? args : names).forEach(function (name) {
+        const [host, port] = neighbors[name];
+        rows.push({ t: 'Interface: ' + name + '  via LLDP' },
+                  { t: '  SysName: ' + host }, { t: '  PortID:  ifname ' + port });
+      });
+      return rows;
+    },
+  });
+
+  function opticalModule(name) {
+    const first = name === 'sfp0';
+    return [
+      'Identifier                 : 0x03 (SFP)',
+      'Connector                  : 0x07 (LC)',
+      'Transceiver type           : ' + pxeSpeed() + ' Ethernet: ' + pxeSpeed() + 'BASE-SR',
+      'BR, Nominal                : 10300 MBd',
+      'Laser wavelength           : 850 nm',
+      'Length (OM3)               : 300 m',
+      'Vendor name                : FINISAR CORP.',
+      'Vendor PN                  : FTLX8571D3BCL',
+      'Vendor SN                  : ' + (first ? 'P9D04KF' : 'P9D04KG'),
+      'Optical diagnostics support: Yes',
+      'Module temperature         : ' + (first ? '36.25' : '37.50') + ' degrees C',
+      'Module voltage             : ' + (first ? '3.2980' : '3.3010') + ' V',
+      'Laser bias current         : ' + (first ? '6.120' : '6.340') + ' mA',
+      'Laser output power         : ' + (first ? '0.5890 mW / -2.30' : '0.5623 mW / -2.50') + ' dBm',
+      'Receiver signal average optical power: ' + (first ? '0.3890 mW / -4.10' : '0.3631 mW / -4.40') + ' dBm',
+      'Laser output power low alarm: Off',
+      'Laser rx power low alarm   : Off',
+    ].map(function (t) { return { t: t }; });
+  }
+
+  const locators = new Map();
+
+  function locatePort(name, seconds) {
+    const port = chassis.querySelector('[data-iface="' + name + '"]');
+    if (!port) return [{ t: 'ethtool: port unavailable', c: 'err' }];
+    locators.get(port)?.();
+    function stop() {
+      clearTimeout(timer);
+      observer.disconnect();
+      port.classList.remove('locating');
+      locators.delete(port);
+      shells.forEach(fitTerminal);
+    }
+    const observer = new MutationObserver(function () {
+      if (!state.powered || !netNames().includes(name)) stop();
+    });
+    observer.observe(rig, { attributeFilter: ['class'] });
+    const riser = port.closest('.riser');
+    if (riser) observer.observe(riser, { attributeFilter: ['class'] });
+    const timer = setTimeout(stop, seconds * 1000);
+    locators.set(port, stop);
+    port.classList.add('locating');
+    maximizeTerminal(false);
+    shells.forEach(fitTerminal);
+    return [{ t: 'Identifying ' + name + ' for ' + seconds + ' seconds', c: 'ok' }];
+  }
+
+  const ethtoolUsage = 'ethtool -m <interface> | ethtool -p <interface> <seconds>';
+  cmd({
+    name: 'ethtool', group: 'NETWORK', needs: 'power',
+    brief: 'Read SFP+ diagnostics or identify a port', usage: ethtoolUsage,
+    help: ['ethtool -m sfp0', 'ethtool -p sfp0 10  (1-300 seconds)'],
+    complete: function (argv, i) {
+      if (i === 1) return ['-m', '-p'];
+      if (i === 2 && argv[1] === '-m') return netNames().filter(name => name.startsWith('sfp'));
+      if (i === 2 && argv[1] === '-p') return netNames();
+      if (i === 3 && argv[1] === '-p' && netNames().includes(argv[2])) return ['10'];
+      return [];
+    },
+    run: function ({ args }) {
+      const [mode, name, duration] = args;
+      if (!(mode === '-m' && args.length === 2 || mode === '-p' && args.length === 3)) {
+        return [{ t: 'Usage: ' + ethtoolUsage, c: 'err' }];
+      }
+      if (!netNames().includes(name)) return [{ t: 'ethtool: no such interface', c: 'err' }];
+      if (mode === '-m') {
+        if (!name.startsWith('sfp')) return [{ t: 'ethtool: no optical module on ' + name, c: 'err' }];
+        return opticalModule(name);
+      }
+      if (!/^\d+$/.test(duration) || Number(duration) < 1 || Number(duration) > 300) {
+        return [{ t: 'ethtool: expected 1-300 whole seconds', c: 'err' }];
+      }
+      return locatePort(name, Number(duration));
+    },
+  });
+
   const topProcesses = [
     [843, 'postgres', 'postgres', 0.41, 24576],
     [718, 'root', 'containerd', 0.24, 85236],
@@ -4429,12 +4924,15 @@
     const mem = fsMemory(ctx);
     const load = fsLoad(ctx);
     const rows = topProcesses.map(([pid, user, name, share, res]) => ({
-      pid, user, name, res, cpu: cpu * share, seconds: up * share * 0.4, state: 'S',
+      pid, user, name, res, cpu: cpu * (1 - thermal.load) * share, seconds: up * share * 0.4, state: 'S',
     }));
     for (const shell of shells) {
       const pid = load.last - 6 + shell.slot * 2;
       rows.push({ pid: pid - 1, user: 'root', name: 'bash', res: 5184, cpu: 0, seconds: 0, state: 'S' });
-      if (!shell.monitor.hidden) {
+      if (shell.stress) {
+        rows.push({ pid, user: 'root', name: 'stress-ng', res: 3640, cpu: cpu * shell.stress.share,
+                    seconds: shell.stress.cpuSeconds, state: 'R' });
+      } else if (!shell.monitor.hidden) {
         rows.push({ pid, user: 'root', name: 'top', res: 4308, cpu: 0.5,
                     seconds: (up - shell.topStart) * 0.005, state: 'R' });
       }
@@ -4847,8 +5345,8 @@
   // letter in the text: swap the board for one with another network card and
   // the boot order labels have to move along with it, not diverge from what
   // rear_io shows.
-  function pxeSpeed() {
-    const m = /([\d.]+)\s*G/.exec(HW.ports.sfp || '');
+  function pxeSpeed(ports = HW.ports.sfp) {
+    const m = /([\d.]+)\s*G/.exec(ports || '');
     return m ? m[1] + 'G' : '10G';
   }
   const BOOT_POST_LABEL = { nvme: 'nvme0', pxe: 'pxe' + pxeSpeed().toLowerCase(), bmc: 'bmc' };
@@ -4865,6 +5363,7 @@
     // период считается из паспорта, и заводить под него четыре правила в
     // стилях значило бы переписывать их при каждой правке оборотов.
     rig.style.setProperty('--spin', fanSpin().toFixed(3) + 's');
+    if (HW.fan) rig.style.setProperty('--spin-max', (SPIN_NOM * HW.fan.rpm_nom / HW.fan.rpm_max).toFixed(3) + 's');
     // Ниже номинала крыльчатка перестаёт сливаться в диск — лопасти видно.
     // Класс остался прежним: на него уже смотрят правила размытия.
     rig.classList.toggle('nv-eff', fanTargetRpm() < (HW.fan ? HW.fan.rpm_nom : 0));
@@ -4891,6 +5390,10 @@
   // темноты. Что делать дальше — вопрос к прошивке, и ответ у неё записан
   // одной строкой.
   function acRestorePolicy(wasOn) {
+    if (!serviceSwitch('sw3-3')) {
+      line('SW3.3 · automatic AC recovery inhibited', 'warn');
+      return;
+    }
     const mode = nv.acRestore;
     const up = mode === 'Always On' || (mode === 'Last State' && wasOn);
     if (!up) {
@@ -4901,7 +5404,7 @@
     selAdd('System restored after AC loss (' + mode + ')', 'ok');
     // Задержка не для красоты: живая машина ждёт, пока дежурка устоится, и
     // только потом отпускает питание на хост.
-    wait(700, function () { powerOn(); });
+    schedulePowerOn(700);
   }
 
   // ── Пароль включения ─────────────────────────────────────────────────────
@@ -5041,7 +5544,8 @@
     push('Fan Speed Policy: ' + fanPolicyEffective() + ' · ' + fanTargetRpm() + ' rpm', 'muted', 120);
     if (nv.mode === 'UEFI' && nv.secureBoot === 'Disabled') push('Secure Boot: Disabled', 'warn', 140);
     if (nv.sol === 'Enabled') push('Console redirection ... COM1 ' + nv.solBaud + ' 8N1', 'muted', 120, 0x99);
-    if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
+    if (serviceSwitch('sw4-2')) push('SW4.2 · ME watchdog disabled', 'warn', 120);
+    else if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
 
     push('Boot order: ' + nv.bootOrder.map(function (k) { return BOOT_POST_LABEL[k]; }).join(' → '),
          'muted', 180, 0xae);
@@ -5208,7 +5712,7 @@
 
   function armWatchdog() {
     disarmWatchdog();
-    if (nv.watchdog !== 'Enabled') return;
+    if (nv.watchdog !== 'Enabled' || serviceSwitch('sw4-2')) return;
     const ms = Math.max(1, Number(nv.watchdogMin) || 1) * 60000;
     watchdogTimer = window.setTimeout(function () {
       watchdogTimer = null;
@@ -5924,6 +6428,10 @@
   }
 
   function commitSetup(stay) {
+    if (serviceSwitch('sw4-1')) {
+      openHelp('SPI write protection', 'Changes not saved. Turn off SW4.1 on the board to enable writes.');
+      return;
+    }
     const before = JSON.stringify(nv);
     nv = cloneNv(nvDraft);
     saveNv();
@@ -6002,10 +6510,10 @@
   // Окно помощи — то самое, что в Aptio открывается по F1: рамка с легендой
   // клавиш. Раньше подсказка уходила строкой в консоль, а консоль в этот момент
   // лежит под экраном и помечена inert — то есть не появлялась нигде.
-  function openHelp() {
+  function openHelp(title, text) {
     overlay = {
-      kind: 'help', title: 'General Help',
-      text: [
+      kind: 'help', title: title || 'General Help',
+      text: text || [
         '  ↑ ↓        Select Item',
         '  ← →        Select Screen',
         '  Enter      Select / Sub-Menu',
@@ -6231,6 +6739,7 @@
     if (rig.classList.contains('lid-off') !== off) sfx('lid');
     rig.classList.toggle('lid-off', off);
     state.lid = off; save();
+    syncServiceControls();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.
