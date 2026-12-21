@@ -168,6 +168,7 @@
            'есть это «узнал» — если чинить больше нечего, индикация снимается',
            'сама. Кнопка RESET на панели диагностики гасит её, не читая.'],
     run: function () {
+      window.unlockBadge?.('logs');
       const cleared = faultLog();
       const head = SEL_LOG.length
         ? [{ t: 'ID      EVENT', c: 'muted' }].concat(SEL_LOG.map(function (e) {

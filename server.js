@@ -1409,6 +1409,7 @@
   // running.
   function setPower(mode) {
     if (mode === 'standby') {
+      hotParts = new WeakSet();
       clearTimeout(pendingPower);
       clearTimeout(pendingPost);
     }
@@ -1416,7 +1417,8 @@
     rig.classList.add(mode);
   }
 
-  let pendingPost, pendingPower;
+  let pendingPost, pendingPower, cycled = false;
+  let hotParts = new WeakSet();
   function schedulePowerOn(delay) {
     clearTimeout(pendingPower);
     pendingPower = wait(delay, powerOn);
@@ -1435,6 +1437,8 @@
     // а не после него. Пока его не ввели, машина не трогается с места: экран
     // поднимается пустым и ждёт, как живая.
     if (!powerOnAllowed(powerOn)) return;
+    if (cycled) window.unlockBadge?.('cycle');
+    cycled = false;
     state.powered = true;
     // Uptime is how long the host has been running, not the tab: without this
     // mark uptime counted from the page load and survived a power off without
@@ -1480,6 +1484,7 @@
   }
 
   function powerOff() {
+    cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');
@@ -1951,6 +1956,7 @@
     // Возврат идёт одним общим движением: класс на время переключает узлы с
     // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
     // разом, читаются рывком.
+    hotParts = new WeakSet();
     rig.classList.add('stowing');
     stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
     chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
@@ -2006,6 +2012,7 @@
     if (id.startsWith('j29')) {
       if (state.powered) return 'Power off to move J29';
       const backup = id === 'j29' ? !serviceSwitch(id) : id === 'j29-backup';
+      if (backup && !serviceSwitch('j29')) window.unlockBadge?.('jumper');
       return selectBios(backup) + ' · Power on to boot';
     }
     if (id === 'sw3-1') {
@@ -2085,23 +2092,11 @@
     document.body.appendChild(dialog);
     dialog.showModal();
     try {
-      const index = await fetch('history/index.json', { signal });
-      if (!index.ok) throw new Error('Missing history');
-      const [first] = await index.json();
-      if (!/^[\w-]+\.svg$/.test(first.file) || !/^[a-f0-9]+$/.test(first.sha) ||
-          !/^-?\d+ -?\d+ [1-9]\d* [1-9]\d*$/.test(first.viewBox)) throw new Error('Invalid revision');
-      const res = await fetch('history/' + first.file, { signal });
-      if (!res.ok) throw new Error('Missing board');
-      const markup = await res.text();
-      if (!markup.includes('<rect')) throw new Error('Invalid board');
-      signal.throwIfAborted();
-      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + first.viewBox + '">' +
-        '<style>.callout,.fault,.fault-sys,.led-id{display:none}.lp{fill-opacity:.07}</style>' + markup + '</svg>';
-      image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      await image.decode();
+      const sha = await window.loadFirstBoard(image, signal);
       if (!dialog.open) return;
-      status.textContent = 'First board · ' + first.sha;
-      line('Backup BIOS · ' + first.sha, 'ok');
+      window.unlockBadge?.('archive');
+      status.textContent = 'First board · ' + sha;
+      line('Backup BIOS · ' + sha, 'ok');
     } catch (err) {
       if (!dialog.open) return;
       status.textContent = 'Archive unavailable. Return to the live board.';
@@ -2299,20 +2294,27 @@
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
+      const before = pick.classList.contains('pulled');
       if (kind && kind.pull) {
         // Такой узел и звучит сам: только он знает, что это было — откинутая
         // защёлка, ход по направляющим или возврат в корзину. Снаружи все три
         // движения выглядят одинаково, а слышатся совершенно по-разному.
         kind.pull(pick, line);
-        updateFault();
-        return;
-      }
+      } else {
       // Узел, который ходит в одно движение: планка памяти, вентилятор,
       // райзер. Наружу — щелчок защёлки и ход, внутрь — ход и щелчок в конце.
-      const pulled = pick.classList.toggle('pulled');
-      sfxMove(pick, pulled ? 'out' : 'in');
-      line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
+        const pulled = pick.classList.toggle('pulled');
+        sfxMove(pick, pulled ? 'out' : 'in');
+        line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
+      }
       updateFault();
+      if (state.powered && liveBoard.contains(pick) && pick.matches('.fan, .psu, .bay')) {
+        if (!before && pick.matches('.pulled')) hotParts.add(pick);
+        if (before && !pick.matches('.pulled') && hotParts.delete(pick)) {
+          window.unlockBadge?.('swap');
+          if (pick.matches('.psu') && !liveBoard.querySelector('.psu.pulled')) window.unlockBadge?.('uptime');
+        }
+      }
       return;
     }
     const unit = e.target.closest('.unit[data-href]');
@@ -3633,6 +3635,7 @@
            'есть это «узнал» — если чинить больше нечего, индикация снимается',
            'сама. Кнопка RESET на панели диагностики гасит её, не читая.'],
     run: function () {
+      window.unlockBadge?.('logs');
       const cleared = faultLog();
       const head = SEL_LOG.length
         ? [{ t: 'ID      EVENT', c: 'muted' }].concat(SEL_LOG.map(function (e) {
@@ -4826,6 +4829,17 @@
       })(node, '');
       out.push({ t: '' }, { t: dirs + ' directories, ' + files + ' files', c: 'muted' });
       return out;
+    },
+  });
+
+  cmd({
+    name: 'dig', group: 'NETWORK', needs: 'power',
+    brief: 'Query the simulated management zone', usage: 'dig bmc.cd93.test',
+    run: function ({ args }) {
+      if (args.length !== 1) return [{ t: 'Usage: dig bmc.cd93.test', c: 'warn' }];
+      if (!/^bmc\.cd93\.test\.?$/i.test(args[0])) return [{ t: 'status: NXDOMAIN' }];
+      window.unlockBadge?.('dns');
+      return [{ t: 'bmc.cd93.test.  60  IN  A  ' + HW.fw.ip }];
     },
   });
 

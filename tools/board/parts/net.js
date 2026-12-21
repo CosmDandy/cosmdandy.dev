@@ -1,3 +1,14 @@
+  cmd({
+    name: 'dig', group: 'NETWORK', needs: 'power',
+    brief: 'Query the simulated management zone', usage: 'dig bmc.cd93.test',
+    run: function ({ args }) {
+      if (args.length !== 1) return [{ t: 'Usage: dig bmc.cd93.test', c: 'warn' }];
+      if (!/^bmc\.cd93\.test\.?$/i.test(args[0])) return [{ t: 'status: NXDOMAIN' }];
+      window.unlockBadge?.('dns');
+      return [{ t: 'bmc.cd93.test.  60  IN  A  ' + HW.fw.ip }];
+    },
+  });
+
   function sfpAvailable() {
     return nvBag().above4g !== 'Disabled' && !fsRiserPulled('1');
   }

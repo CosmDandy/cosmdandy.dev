@@ -4,6 +4,7 @@
   // running.
   function setPower(mode) {
     if (mode === 'standby') {
+      hotParts = new WeakSet();
       clearTimeout(pendingPower);
       clearTimeout(pendingPost);
     }
@@ -11,7 +12,8 @@
     rig.classList.add(mode);
   }
 
-  let pendingPost, pendingPower;
+  let pendingPost, pendingPower, cycled = false;
+  let hotParts = new WeakSet();
   function schedulePowerOn(delay) {
     clearTimeout(pendingPower);
     pendingPower = wait(delay, powerOn);
@@ -30,6 +32,8 @@
     // а не после него. Пока его не ввели, машина не трогается с места: экран
     // поднимается пустым и ждёт, как живая.
     if (!powerOnAllowed(powerOn)) return;
+    if (cycled) window.unlockBadge?.('cycle');
+    cycled = false;
     state.powered = true;
     // Uptime is how long the host has been running, not the tab: without this
     // mark uptime counted from the page load and survived a power off without
@@ -75,6 +79,7 @@
   }
 
   function powerOff() {
+    cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');

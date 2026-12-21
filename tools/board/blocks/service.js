@@ -44,6 +44,7 @@
     if (id.startsWith('j29')) {
       if (state.powered) return 'Power off to move J29';
       const backup = id === 'j29' ? !serviceSwitch(id) : id === 'j29-backup';
+      if (backup && !serviceSwitch('j29')) window.unlockBadge?.('jumper');
       return selectBios(backup) + ' · Power on to boot';
     }
     if (id === 'sw3-1') {
@@ -123,23 +124,11 @@
     document.body.appendChild(dialog);
     dialog.showModal();
     try {
-      const index = await fetch('history/index.json', { signal });
-      if (!index.ok) throw new Error('Missing history');
-      const [first] = await index.json();
-      if (!/^[\w-]+\.svg$/.test(first.file) || !/^[a-f0-9]+$/.test(first.sha) ||
-          !/^-?\d+ -?\d+ [1-9]\d* [1-9]\d*$/.test(first.viewBox)) throw new Error('Invalid revision');
-      const res = await fetch('history/' + first.file, { signal });
-      if (!res.ok) throw new Error('Missing board');
-      const markup = await res.text();
-      if (!markup.includes('<rect')) throw new Error('Invalid board');
-      signal.throwIfAborted();
-      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + first.viewBox + '">' +
-        '<style>.callout,.fault,.fault-sys,.led-id{display:none}.lp{fill-opacity:.07}</style>' + markup + '</svg>';
-      image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-      await image.decode();
+      const sha = await window.loadFirstBoard(image, signal);
       if (!dialog.open) return;
-      status.textContent = 'First board · ' + first.sha;
-      line('Backup BIOS · ' + first.sha, 'ok');
+      window.unlockBadge?.('archive');
+      status.textContent = 'First board · ' + sha;
+      line('Backup BIOS · ' + sha, 'ok');
     } catch (err) {
       if (!dialog.open) return;
       status.textContent = 'Archive unavailable. Return to the live board.';
