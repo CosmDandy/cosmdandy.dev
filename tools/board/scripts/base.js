@@ -175,9 +175,8 @@
       const box = e.target.closest('rect[data-id]');
       if (!box) { hideLinkHint(); return; }
       const group = box.closest('.bnd');
-      placeHint('<span class="lh-scheme">' + box.dataset.id + '</span>'
-        + '<span class="lh-host">' + (group ? group.dataset.title : '') + '</span>'
-        + ' · ' + (box.dataset.by || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.id, host: group ? group.dataset.title : '',
+                  text: ' · ' + (box.dataset.by || '?') }, e.clientX, e.clientY);
     });
     boundsLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -191,9 +190,8 @@
       if (!rig.classList.contains('overlap')) { hideLinkHint(); return; }
       const box = e.target.closest('rect[data-pair]');
       if (!box) { hideLinkHint(); return; }
-      placeHint('<span class="lh-scheme">' + box.dataset.pair + '</span>'
-        + '<span class="lh-host">наслоение</span>'
-        + ' · ' + (box.dataset.by || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.pair, host: 'наслоение', text: ' · ' + (box.dataset.by || '?') },
+                e.clientX, e.clientY);
     });
     overlapLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -347,9 +345,8 @@
       if (!rig.classList.contains('clash')) { hideLinkHint(); return; }
       const box = e.target.closest('rect[data-clash]');
       if (!box) { hideLinkHint(); return; }
-      placeHint('<span class="lh-scheme">' + box.dataset.clash + '</span>'
-        + '<span class="lh-host">накрыто</span>'
-        + ' · ' + (box.dataset.what || '?'), e.clientX, e.clientY);
+      placeHint({ scheme: box.dataset.clash, host: 'накрыто', text: ' · ' + (box.dataset.what || '?') },
+                e.clientX, e.clientY);
     });
     clashLayer.addEventListener('mouseleave', hideLinkHint);
   }
@@ -384,6 +381,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const control = e.target.closest('.service-control');
+      if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
         // Наведение на узел — работа с узлом, приближение тут ни при чём.
         if (screenOpen() || drag?.moved || e.target.closest('a, [role="button"]') ||
@@ -439,6 +438,7 @@
     log.appendChild(d);
     while (log.children.length > 400) log.removeChild(log.firstChild);
     log.scrollTop = log.scrollHeight;
+    return d;
   }
 
 
@@ -784,17 +784,21 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
+    updateThermal(on);
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
     for (const shell of shells) {
       shell.uptime.textContent = time;
-      if (shell.monitor.hidden) continue;
+      if (shell.monitor.hidden && !shell.stress) continue;
       if (!on) closeTop(shell);
       else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
                !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
-        sample ||= topSample(s);
-        renderTop(shell.monitor, sample, time);
+        if (shell.stress) renderStress(shell.stress);
+        else {
+          sample ||= topSample(s);
+          renderTop(shell.monitor, sample, time);
+        }
       }
     }
   }
@@ -831,6 +835,7 @@
     const on = rig.classList.toggle('service');
     sfx('click');
     serviceTools.inert = !on || screenOpen();
+    syncServiceControls();
     if (on && !rig.classList.contains('zoom')) startTerminals();
     line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
@@ -868,6 +873,8 @@
   }
   onBoard('svc-switch', toggleService);
 
+  // @block: service
+
   // Выйти из сервисного режима нужно уметь всегда, а выключатель нарисован на
   // плате — то есть ровно там, где схемы может и не оказаться. Два запасных
   // выхода.
@@ -880,7 +887,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || contactCard.open) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
@@ -1113,9 +1120,8 @@
   // вокруг слова shift в подсказке загорается, и щелчок начинает работать.
   function zoomHint() {
     const last = zoomStep === ZOOM_STEPS.length - 1;
-    return '<span class="lh-key">shift</span> + клик — '
-      + (last ? 'к общему виду' : 'приблизить')
-      + ' <span class="lh-scheme">· ×' + ZOOM_STEPS[zoomStep] + '</span>';
+    return { key: 'shift', text: ' + клик — ' + (last ? 'к общему виду' : 'приблизить') + ' ',
+             scheme: '· ×' + ZOOM_STEPS[zoomStep] };
   }
 
   function armZoom(on) {
@@ -1348,6 +1354,8 @@
 
   // @part: fs
 
+  // @part: net
+
   // @part: top
 
   // @part: screen
@@ -1369,6 +1377,7 @@
     if (rig.classList.contains('lid-off') !== off) sfx('lid');
     rig.classList.toggle('lid-off', off);
     state.lid = off; save();
+    syncServiceControls();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.

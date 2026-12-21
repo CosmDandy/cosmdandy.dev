@@ -3,11 +3,23 @@
   // and pressing it does nothing; standby — ready to be switched on; on —
   // running.
   function setPower(mode) {
+    if (mode === 'standby') {
+      clearTimeout(pendingPower);
+      clearTimeout(pendingPost);
+    }
     rig.classList.remove('init', 'standby', 'on');
     rig.classList.add(mode);
   }
 
+  let pendingPost, pendingPower;
+  function schedulePowerOn(delay) {
+    clearTimeout(pendingPower);
+    pendingPower = wait(delay, powerOn);
+  }
+
   function powerOn() {
+    clearTimeout(pendingPower);
+    if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
     // сборки: включать нечем, пока не вставлен хотя бы один блок питания.
     if (rig.classList.contains('blackout')) {
@@ -31,11 +43,24 @@
     // The order is exactly what you see in the flesh: first the network card
     // brings its link up, then the BMC starts beating, and only after that
     // does the host start.
-    wait(90, function () { rig.classList.add('net'); line('nic · link up 25G', 'ok'); });
-    wait(220, function () { rig.classList.add('bmc'); line('BMC 2.14 · heartbeat', 'ok'); });
+    wait(90, function () {
+      if (!state.powered) return;
+      rig.classList.add('net');
+      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
+    });
+    wait(220, function () {
+      if (!state.powered || rig.classList.contains('bmc-reset')) return;
+      rig.classList.add('bmc');
+      line('BMC ' + HW.fw.bmc + ' · heartbeat', 'ok');
+    });
     // Экран поднимется через секунду, и подписи ждут его с этой самой минуты:
     // иначе они успевали проступить в промежутке между концом сборки и
     // самотестом — и тут же прятались под приехавшим экраном.
+    if (serviceSwitch('j29')) {
+      bootBackup();
+      tick();
+      return;
+    }
     if (!reduced) rig.classList.add('tags-off');
     // Контрольный индикатор начинает считать вместе с хостом, а не вместе с
     // экраном: на живой машине коды бегут ещё до того, как появится картинка.
@@ -45,7 +70,7 @@
     // читалась не выдержкой, а зависанием — гость успевал нажать ещё раз.
     // Писк спикера идёт вместе с картинкой самотеста, а не с нажатием кнопки:
     // на живой машине он и означает, что POST прошёл.
-    wait(320, function () { sfx('beep'); runPost(); });
+    pendingPost = wait(320, function () { sfx('beep'); runPost(); });
     tick();
   }
 
@@ -84,4 +109,75 @@
   idBtn.addEventListener('click', toggleIdentify);
   idBtn.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleIdentify(); }
+  });
+
+  const serviceTag = document.getElementById('service-tag');
+  const scanContact = document.getElementById('scan-contact');
+  const contactCard = document.getElementById('contact-card');
+  let tagZoom;
+  function fitContactTag() {
+    const plate = document.getElementById('tag-plate').getBoundingClientRect();
+    const grip = serviceTag.getBoundingClientRect();
+    const right = grip.right + plate.left > innerWidth;
+    const bottom = grip.bottom + plate.top > innerHeight;
+    const x = Math.max(8, right ? innerWidth - grip.right : plate.left);
+    const y = Math.max(8, bottom ? innerHeight - grip.bottom : plate.top);
+    const width = Math.min(464, innerWidth - x - 8, (innerHeight - y - 8) * 116 / 186);
+    Object.assign(contactCard.style, {
+      left: (right ? innerWidth - x - width : x) + 'px',
+      top: (bottom ? innerHeight - y - width * 186 / 116 : y) + 'px',
+      width: width + 'px', transformOrigin: (right ? 'right' : 'left') + (bottom ? ' bottom' : ' top')
+    });
+    contactCard.style.setProperty('--tag-scale', grip.width / width);
+  }
+  onBoard('scan-contact', function () {
+    hideLinkHint();
+    rig.querySelectorAll('.tag-slide').forEach(el => el.getAnimations().forEach(a => a.finish()));
+    fitContactTag();
+    contactCard.showModal();
+    if (!reduced) tagZoom = contactCard.animate(
+      { transform: ['scale(var(--tag-scale))', 'none'] },
+      { duration: 220, easing: 'ease-out', fill: 'backwards' });
+  });
+  function hideContactTag() {
+    tagZoom?.cancel();
+    contactCard.close();
+  }
+  window.addEventListener('resize', function () {
+    if (!contactCard.open) return;
+    if (wide.matches) fitContactTag(); else hideContactTag();
+  });
+  function closeContactTag(e) {
+    if (e.target.closest('a')) return;
+    e.preventDefault();
+    if (!tagZoom?.currentTime) return hideContactTag();
+    if (tagZoom.onfinish) return;
+    tagZoom.onfinish = hideContactTag;
+    tagZoom.reverse();
+  }
+  contactCard.addEventListener('cancel', closeContactTag);
+  contactCard.addEventListener('click', closeContactTag);
+  function setServiceTag(open) {
+    scanContact.tabIndex = open ? 0 : -1;
+    serviceTag.querySelector('.tag-label').textContent = open ? 'CLICK QR' : 'ID TAG';
+    rig.classList.toggle('tag-open', open);
+    serviceTag.setAttribute('aria-expanded', String(open));
+    serviceTag.querySelector('title').textContent = open ? 'Stow service tag' : 'Pull service tag';
+    document.getElementById('service-tag-card').setAttribute('aria-hidden', String(!open));
+  }
+  function toggleServiceTag() {
+    if (rig.classList.contains('lp-open')) toggleLp();
+    const open = !rig.classList.contains('tag-open');
+    setServiceTag(open);
+    if (open && rig.classList.contains('zoom')) rigBody.scrollTo(0, 0);
+    sfx('click');
+  }
+  serviceTag.addEventListener('click', toggleServiceTag);
+  serviceTag.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (e.repeat) return;
+      toggleServiceTag();
+      if (rig.classList.contains('tag-open')) scanContact.focus({ preventScroll: true });
+    }
   });

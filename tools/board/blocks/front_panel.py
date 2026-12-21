@@ -15,8 +15,12 @@ space more.
 # на котором она стоит, а лист уходит вдоль всей корзины.
 BOUNDS = (0, 0, 168, 863)
 
+import re
+
 from board.geom import BAY_DEPTH, BAY_TOP, FRONT_W, X_FRONT, H
-from board.ink import hit, mono
+from board.ink import barcode, hit, mono
+from board.revision import BOARD_SN
+from board.spec import FIRMWARE
 from board.lamps import act_led, fault_mark, glow, id_mark, square_led
 from board.metal import hexgrid
 from board.palette import GLOW_TINT
@@ -41,6 +45,106 @@ TAB_X, TAB_Y, TAB_W, TAB_H = X_FRONT + 8, 20, BAY_DEPTH - 12, 150
 SHEET_D = (f'M{X_FRONT+4} 6 H{X_FRONT+FRONT_W-4} a4 4 0 0 1 4 4 V{H-12} '
            f'a4 4 0 0 1 -4 4 H{X_FRONT+BAY_DEPTH} V{BAY_TOP} H{X_FRONT+4} '
            f'a4 4 0 0 1 -4 -4 V10 a4 4 0 0 1 4 -4 Z')
+
+
+VCARD_QR = (
+    '1111111001010100111010110011011101110100101111111',
+    '1000001001110111110000101011100010011011101000001',
+    '1011101001010010000110001101100111010101101011101',
+    '1011101011100101110110111001110011011001001011101',
+    '1011101011110001001001111110101100011000001011101',
+    '1000001001111011011100100011110010101110001000001',
+    '1111111010101010101010101010101010101010101111111',
+    '0000000001011100011001100010110111110111000000000',
+    '1100011100100101101000111111010000011111100011000',
+    '0101110100110001110110100111101100111111111111000',
+    '1111011101101001101000010011100001011110101100011',
+    '0100000100110101111101010100100110100100011101110',
+    '0101101111011111111110001110100011101111100111011',
+    '1010010111010101111110101101001101000000011001101',
+    '1010111110100111100011111010110101101001000010101',
+    '1111100010111001000101101111010100000011110011111',
+    '1101011110011101111100011100010101111111111101111',
+    '1101100110100011001100011100011001001101011010101',
+    '1010111001000000100010001000110110101101111100001',
+    '0101010001111011000011000100100010110110001001100',
+    '0110011111011110010001111100010100011101001010100',
+    '0001110100101010101011100111101001101011011001101',
+    '0011111110010100011010111111101101111001111111010',
+    '1010100010111100001010100010101111000111100011011',
+    '1011101011100011101111101010100010101011101011001',
+    '0111100011000011000101100010111001000100100010110',
+    '1100111110011001001001111110100100010011111110001',
+    '0110010100010110111111110100010001000000000011010',
+    '0010101000011001001001001010011101111011101000011',
+    '0001110101110101111000011100001110000100011001011',
+    '0101001100110011001010010110111000000110101010100',
+    '0101100000111101111110000010110110000101101111010',
+    '1110111101101101111100000100010101101000011001010',
+    '0000110101011100110110011001111011111111000111001',
+    '1000101110110110110011110001010101000011010110011',
+    '1001010101000010000011010011000010100111111000000',
+    '1101111001001000100111111110110010001101110110011',
+    '1100000000101000001000101000111101010001011000111',
+    '0100011101011000011000111101101110010110011000100',
+    '0111000001101000100110110010001101010010101111111',
+    '1110001000101000111001111110010101011100111110011',
+    '0000000011011001001000100010011000001100100011011',
+    '1111111011110111111010101010110100001100101010101',
+    '1000001010100100011110100011111011000010100010010',
+    '1011101000001001001000111111000101011011111111010',
+    '1011101001110111011111100100011111110111000011101',
+    '1011101001000111110010111110101011100001010011101',
+    '1000001011010101110000110000110010100110011001000',
+    '1111111011111110001111110110101011001100011110111',
+)
+
+
+def service_tag():
+    mac = FIRMWARE['mac']
+    qr = ''.join(f'M{run.start()} {y}h{len(run[0])}v1H{run.start()}z'
+                 for y, row in enumerate(VCARD_QR) for run in re.finditer('1+', row))
+    pitch = 95 / (len(VCARD_QR) + 8)
+    bars = barcode(19, 124, mac, 13, bars=35, pitch=2.5, thin=0.8, thick=1.6, fill='#101819')
+    return f'''<g font-family="monospace" font-weight="bold">
+  <rect x="6" y="172" width="120" height="24" rx="3" fill="#070c0f" stroke="#39454a"/>
+  <path d="M9 177h113M9 191h113" stroke="#233037"/>
+  <clipPath id="tag-slot"><path d="M6 6h-120v169H6Z"/></clipPath>
+  <g clip-path="url(#tag-slot)">
+    <g id="service-tag-card" class="tag-slide" aria-hidden="true">
+      <g id="tag-plate">
+        <path d="M14 11H120V179H6V19Z" fill="#283b44" stroke="#70848a"/>
+        <path d="M10 24V165M114 14V165" stroke="#12242a" stroke-width="2"/>
+        <rect x="13" y="16" width="99" height="152" rx="3" fill="#fffef6"/>
+        <g transform="translate({15 + 4*pitch:.5f} {16 + 4*pitch:.5f}) scale({pitch:.6f})">
+          <path id="vcard-code" class="tag-qr" d="{qr}" fill="#000" shape-rendering="crispEdges"/>
+        </g>
+        <g fill="#101819" text-anchor="middle">
+          <text x="62.5" y="120" font-size="12">S/N {BOARD_SN}</text>
+          {bars}
+          <text x="62.5" y="148" font-size="9" letter-spacing="1">BMC MAC</text>
+          <text x="62.5" y="161" font-size="9">{mac}</text>
+        </g>
+      </g>
+      <rect id="scan-contact" x="13" y="16" width="99" height="152" fill="transparent" tabindex="-1"
+            role="button" aria-label="Enlarge service tag" aria-haspopup="dialog">
+        <title>Enlarge tag · Save contact</title>
+      </rect>
+    </g>
+  </g>
+  <g id="service-tag" class="tag-slide" role="button" tabindex="0" aria-expanded="false"
+     aria-label="Service tag" aria-controls="service-tag-card" aria-describedby="service-tag-card">
+    <title>Pull service tag</title>
+    <g id="tag-handle">
+      <rect class="tag-grip" x="6" y="173" width="114" height="22" rx="4" fill="#164c65" stroke="#5495ac"/>
+      <path d="M11 175H115" stroke="#96d7de" opacity=".4"/>
+      <path d="M10 193H116" stroke="#0d2934" stroke-width="2"/>
+      <path d="M96 179v10m4-10v10m4-10v10m4-10v10" stroke="#85b7c2" stroke-width="2"/>
+    </g>
+    <path class="tag-arrow" d="M23 179l-6 5 6 5m-6-5h12" fill="none" stroke="#aee6ee" stroke-width="2"/>
+    <text class="tag-label" x="64" y="188" text-anchor="middle" font-size="11" fill="#e3f4ef">ID TAG</text>
+  </g>
+</g>'''
 
 
 def render(cv):
@@ -202,3 +306,4 @@ def render(cv):
         net.append(act_led(p + 21, cx + 2, net_y + 2 + p * 11, 1.9, color, salt=3, aux=aux))
     cv.add(f'<g class="decor">{"".join(net)}'
            f'{mono(TAB_X + TAB_W / 2, TAB_Y + TAB_H - 8, "LIGHT PATH", 6.5, op=0.34)}</g>')
+    cv.add(service_tag())

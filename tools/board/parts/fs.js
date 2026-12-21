@@ -148,9 +148,9 @@
   function fsLoad(ctx) {
     const n = Math.max(1, fsTotalLogical(ctx));
     const fans = fsFansOut();
-    const base = 0.15 + fans * 0.08;
+    const base = 0.15 + fans * 0.08 + thermal.workers;
     return { averages: [base, base * 0.9, base * 0.75].map(v => v.toFixed(2)),
-             running: fans ? 2 : 1, total: n * 2, last: 1000 + n };
+             running: (fans ? 2 : 1) + thermal.workers, total: n * 2 + thermal.workers, last: 1000 + n };
   }
 
   function fsProcLoadavg(ctx) {
@@ -216,6 +216,7 @@
       kids[d.dir] = fsDir({
         name: fsFile(function () { return [{ t: d.name }]; }),
         temp1_input: fsFile(function () {
+          if (state.powered && d.name === 'k10temp') return [{ t: String(Math.round(metric('temp').v * 1000)) }];
           const v = state.powered ? d.base + fo * d.per : Math.round(d.base * 0.4);
           return [{ t: String(v) }];
         }),
@@ -250,7 +251,7 @@
         operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
       });
     });
-    if (!fsRiserPulled('1')) {
+    if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
@@ -291,9 +292,10 @@
       'zero': fsFile(function () { return []; }, { mode: 'crw-rw-rw-' }),
       'console': fsFile(function () { return []; }, { mode: 'crw--w----' }),
     };
-    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b, idx) {
+    (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + idx + 'n1'] = fsFile(function () {
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
+      kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
     });
@@ -370,7 +372,7 @@
             { t: '    address ' + (fw.ip || '0.0.0.0') }, { t: '    netmask 255.255.255.0' },
             { t: '' }, { t: 'auto eth1' }, { t: 'iface eth1 inet manual' },
           ];
-          if (!fsRiserPulled('1')) {
+          if (sfpAvailable()) {
             lines.push({ t: '' }, { t: 'auto sfp0' }, { t: 'iface sfp0 inet manual' },
                         { t: '' }, { t: 'auto sfp1' }, { t: 'iface sfp1 inet manual' });
           }
@@ -437,6 +439,17 @@
           { t: 'DevOps engineer. This box is a browser prop for the homepage —' },
           { t: 'the paperwork on it (fru, dmidecode-style output) is real.' }, { t: '' },
           { t: 'See links.txt for where to actually find me.' },
+          { t: 'See rma.txt for the filler in bay 4.' },
+        ];
+      }, opts),
+      'rma.txt': fsFile(function () {
+        return [
+          { t: 'CD93-FS1 / Optane P5800X / RMA closed' },
+          { t: rma.opened + '  Bay 4: returned ' + rma.retired + ' (media errors).' },
+          { t: 'Fitted a filler for airflow while the drive was away.' },
+          { t: rma.closed + '  Bay 5: installed replacement ' + rma.replacement + '.' },
+          { t: 'Used the spare slot to test on a different connector.' },
+          { t: 'Self-test passed. Left the filler in bay 4.' },
         ];
       }, opts),
       'links.txt': fsFile(function () {

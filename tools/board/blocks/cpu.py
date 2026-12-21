@@ -15,6 +15,25 @@ from board.spec import CPU, MADE
 
 
 def render(cv):
+    def compound(cx, cy, n):
+        return (
+            f'<g class="thermal-print" transform="translate({cx} {cy}) rotate({180 if n else 0})" '
+            'fill="#bfcbca" pointer-events="none">'
+            '<path opacity="0.13" d="M-44 -16Q-43 -24 -30 -24L-16 -23 -11 -25 18 -24 22 -22 31 -23 '
+            'Q44 -22 43 -10L42 9Q45 21 29 23L13 22 5 25 -12 23 -18 24 -34 22Q-45 21 -43 10Z"/>'
+            '<path opacity="0.24" d="M-44 -14Q-43 -24 -31 -24L-15 -23 -11 -25 8 -24 '
+            'Q5 -20 -5 -21T-22 -18Q-29 -19 -30 -13T-36 -6Q-39 -6 -37 2T-43 13Z '
+            'M18 -24Q42 -26 43 -12Q39 -15 38 -11T36 -10Q38 -19 29 -18T18 -24Z '
+            'M42 5Q45 21 29 23L13 22 5 25 -12 23Q-6 19 4 20T20 17Q23 15 30 16T35 6Q39 9 42 5Z '
+            'M-40 18Q-37 14 -32 18T-17 20Q-29 26 -40 18Z"/>'
+            '<path stroke="#16232a" stroke-width="0.8" opacity="0.55" fill="none" '
+            'd="M-44 -19Q-36 -18 -34 -13T-29 -9M-34 -13Q-35 -19 -28 -23M-39 -17L-40 -22 '
+            'M-43 5Q-39 4 -40 -3T-34 -10M-40 -3L-44 -7M44 11Q39 16 33 16T22 20L19 24 '
+            'M34 16Q38 17 38 22M27 17L31 23M37 18L42 17M-9 -24Q-17 -17 -26 -20L-28 -18"/>'
+            '<path d="M-45 -16Q-43 -25 -31 -25M-28 -22l6 1M-10 -25l8 .5M40 -18l2 5M44 -9v4 '
+            'M-38 22l10 2M8 24l6 -2M31 24q9 -1 11 -7" fill="none" stroke="#d5dedb" '
+            'stroke-width="1.3" stroke-linecap="round" opacity="0.38"/></g>')
+
     def socket(x, y, n):
         # Крышка процессора: лист металла со срезанным углом первого вывода.
         # Ни полукруглых вырезов по бокам, ни дырок в теле — на живой крышке
@@ -104,8 +123,9 @@ def render(cv):
              # На живой крышке выбито, что за процессор под ней. Число ядер
              # раньше не было написано на плате нигде — консоль называла его
              # с потолка, и проверить её было нечем.
-             mono(x + SOCKET_W/2, y + SOCKET_H/2 - 6, CPU['short'], 10, op=0.55),
-             mono(x + SOCKET_W/2, y + SOCKET_H/2 + 8, f"{CPU['socket']} · {CPU['cores']}c/{CPU['threads']}t", 7, op=0.4),
+             compound(x + SOCKET_W/2, y + SOCKET_H/2, n),
+             mono(x + SOCKET_W/2, y + SOCKET_H/2 - 6, CPU['short'], 10, op=0.72),
+             mono(x + SOCKET_W/2, y + SOCKET_H/2 + 8, f"{CPU['socket']} · {CPU['cores']}c/{CPU['threads']}t", 7, op=0.58),
              '</g>',
 
              # Надпись «вставлять сюда» — в нижней полосе держателя. Наверху она
@@ -130,9 +150,9 @@ def render(cv):
                 # Пока она была уже крышки, из-под обрезки торчала её
                 # собственная кромка — половина крышки цветная, половина нет.
                 f'<rect class="die-shine" x="{x-24}" y="{y+24}" width="196" height="132" '
-                f'fill="url(#die-shine)"/></g>')
+                f'fill="url(#die-shine)" fill-opacity="0.55"/></g>')
 
-    def heatsink(x, y):
+    def heatsink(x, y, n):
         # Рёбра вдоль потока воздуха: он идёт спереди назад, слева направо.
         rows = int((SOCKET_H - 24) // 3.4)
         fins = ''.join(f'<line x1="{x+12}" y1="{y+12+i*3.4:.1f}" x2="{x+SOCKET_W-12}" y2="{y+12+i*3.4:.1f}" '
@@ -157,7 +177,12 @@ def render(cv):
             f'<circle cx="{sx}" cy="{sy}" r="3.4" fill="#0c1418" stroke="rgba(147,161,161,0.34)"/>'
             f'<line x1="{sx-3}" y1="{sy}" x2="{sx+3}" y2="{sy}" stroke="rgba(147,161,161,0.5)" stroke-width="1.4"/>'
             f'<line x1="{sx}" y1="{sy-3}" x2="{sx}" y2="{sy+3}" stroke="rgba(147,161,161,0.5)" stroke-width="1.4"/>'
-            for sx in (x + 12, x + SOCKET_W - 12) for sy in (y + 12, y + SOCKET_H - 12))
+            f'<path class="witness-paint" transform="translate({sx} {sy}) rotate({angle})" '
+            'd="M4 -1L6 -1.5 7 -1 7 1 4 1.2ZM7.5 -1L12 -1.6 14 -0.5 13 1 7.5 1.3Z" '
+            'fill="#d6b766" fill-opacity="0.8" pointer-events="none"/>'
+            for sx, sy, angle in (
+                (x + 12, y + 12, 31 + n * 14), (x + SOCKET_W - 12, y + 12, 148 - n * 23),
+                (x + 12, y + SOCKET_H - 12, -54 + n * 20), (x + SOCKET_W - 12, y + SOCKET_H - 12, -154 + n * 12)))
         # Бумажный шильдик: партномер, штрих-код и предупреждение про рычаг.
         # На живом радиаторе он занимает треть верхней плоскости.
         lx, ly, lw, lh = x + 34, y + 30, SOCKET_W - 68, 56
@@ -271,7 +296,7 @@ def render(cv):
       {ilm(X_SOCK, y)}
       {silk_boxed(X_SOCK+SOCKET_W+24, y+10, f"CPU{n}", 8)}
       <g class="pick cpu-slot" data-cpu="{n}" style="--seat:{seat('cpu', n)}">
-        {socket(X_SOCK, y, n)}{die(X_SOCK, y, n)}{heatsink(X_SOCK, y)}
+        {socket(X_SOCK, y, n)}{die(X_SOCK, y, n)}{heatsink(X_SOCK, y, n)}
         {fault(X_SOCK+SOCKET_W+16, y+SOCKET_H-10, 5)}
         {silk_inverse(X_SOCK+SOCKET_W+26, y+SOCKET_H-18, f'CPU{n} ERROR', 6)}
       </g>

@@ -340,8 +340,8 @@
   // letter in the text: swap the board for one with another network card and
   // the boot order labels have to move along with it, not diverge from what
   // rear_io shows.
-  function pxeSpeed() {
-    const m = /([\d.]+)\s*G/.exec(HW.ports.sfp || '');
+  function pxeSpeed(ports = HW.ports.sfp) {
+    const m = /([\d.]+)\s*G/.exec(ports || '');
     return m ? m[1] + 'G' : '10G';
   }
   const BOOT_POST_LABEL = { nvme: 'nvme0', pxe: 'pxe' + pxeSpeed().toLowerCase(), bmc: 'bmc' };
@@ -358,6 +358,7 @@
     // период считается из паспорта, и заводить под него четыре правила в
     // стилях значило бы переписывать их при каждой правке оборотов.
     rig.style.setProperty('--spin', fanSpin().toFixed(3) + 's');
+    if (HW.fan) rig.style.setProperty('--spin-max', (SPIN_NOM * HW.fan.rpm_nom / HW.fan.rpm_max).toFixed(3) + 's');
     // Ниже номинала крыльчатка перестаёт сливаться в диск — лопасти видно.
     // Класс остался прежним: на него уже смотрят правила размытия.
     rig.classList.toggle('nv-eff', fanTargetRpm() < (HW.fan ? HW.fan.rpm_nom : 0));
@@ -384,6 +385,10 @@
   // темноты. Что делать дальше — вопрос к прошивке, и ответ у неё записан
   // одной строкой.
   function acRestorePolicy(wasOn) {
+    if (!serviceSwitch('sw3-3')) {
+      line('SW3.3 · automatic AC recovery inhibited', 'warn');
+      return;
+    }
     const mode = nv.acRestore;
     const up = mode === 'Always On' || (mode === 'Last State' && wasOn);
     if (!up) {
@@ -394,7 +399,7 @@
     selAdd('System restored after AC loss (' + mode + ')', 'ok');
     // Задержка не для красоты: живая машина ждёт, пока дежурка устоится, и
     // только потом отпускает питание на хост.
-    wait(700, function () { powerOn(); });
+    schedulePowerOn(700);
   }
 
   // ── Пароль включения ─────────────────────────────────────────────────────
@@ -534,7 +539,8 @@
     push('Fan Speed Policy: ' + fanPolicyEffective() + ' · ' + fanTargetRpm() + ' rpm', 'muted', 120);
     if (nv.mode === 'UEFI' && nv.secureBoot === 'Disabled') push('Secure Boot: Disabled', 'warn', 140);
     if (nv.sol === 'Enabled') push('Console redirection ... COM1 ' + nv.solBaud + ' 8N1', 'muted', 120, 0x99);
-    if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
+    if (serviceSwitch('sw4-2')) push('SW4.2 · ME watchdog disabled', 'warn', 120);
+    else if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
 
     push('Boot order: ' + nv.bootOrder.map(function (k) { return BOOT_POST_LABEL[k]; }).join(' → '),
          'muted', 180, 0xae);
@@ -701,7 +707,7 @@
 
   function armWatchdog() {
     disarmWatchdog();
-    if (nv.watchdog !== 'Enabled') return;
+    if (nv.watchdog !== 'Enabled' || serviceSwitch('sw4-2')) return;
     const ms = Math.max(1, Number(nv.watchdogMin) || 1) * 60000;
     watchdogTimer = window.setTimeout(function () {
       watchdogTimer = null;
@@ -1417,6 +1423,10 @@
   }
 
   function commitSetup(stay) {
+    if (serviceSwitch('sw4-1')) {
+      openHelp('SPI write protection', 'Changes not saved. Turn off SW4.1 on the board to enable writes.');
+      return;
+    }
     const before = JSON.stringify(nv);
     nv = cloneNv(nvDraft);
     saveNv();
@@ -1495,10 +1505,10 @@
   // Окно помощи — то самое, что в Aptio открывается по F1: рамка с легендой
   // клавиш. Раньше подсказка уходила строкой в консоль, а консоль в этот момент
   // лежит под экраном и помечена inert — то есть не появлялась нигде.
-  function openHelp() {
+  function openHelp(title, text) {
     overlay = {
-      kind: 'help', title: 'General Help',
-      text: [
+      kind: 'help', title: title || 'General Help',
+      text: text || [
         '  ↑ ↓        Select Item',
         '  ← →        Select Screen',
         '  Enter      Select / Sub-Menu',

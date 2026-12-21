@@ -1130,6 +1130,28 @@ body.view-rig .sfx-btn { display: grid; }
   .silk { opacity: 0.85; }
 
   /* ── service ──────────────────────────────── */
+  .rig.service.lid-off:not(.archive, .assembly) .service-control { pointer-events: auto; cursor: pointer; }
+  .service-control:focus-visible { outline: 1px solid var(--cyan); }
+  .service-control:hover .hit, .boot-row[aria-pressed="true"] .hit {
+    fill: #2aa198; fill-opacity: 0.18; stroke: #2aa198; stroke-width: 0.8;
+  }
+  .dip[aria-pressed="true"] .dip-slider { transform: translateY(-4.6px); }
+  #j29[aria-pressed="true"] .jumper-cap { transform: translateX(10px); stroke: #e6ad40; }
+  .rig.bmc-reset:not(.init) .led-hb { animation: none; fill-opacity: 0.05; }
+  .backup-bios {
+    box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; border: 0; padding: 1rem; background: #081216; color: #eee8d5;
+    font: 0.9rem ui-monospace, monospace;
+  }
+  .backup-bios[open] { display: flex; flex-direction: column; }
+  .backup-bios header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
+  .backup-bios strong { color: #e6ad40; }
+  .backup-bios button {
+    margin-left: auto; font: inherit; color: #eee8d5; background: #103c40;
+    border: 1px solid #2aa198; border-radius: 0.3rem; padding: 0.65rem; cursor: pointer;
+  }
+  .backup-bios img { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
+  .backup-bios img:not([src]) { visibility: hidden; }
   .svc-switch { cursor: pointer; }
   .svc-knob { transition: transform var(--spring), fill var(--fade), stroke var(--fade); transform-box: fill-box; }
   .rig.service .svc-knob { transform: translateX(52px); fill: rgba(181,137,0,0.35); stroke: rgba(181,137,0,0.7); }
@@ -1688,7 +1710,7 @@ body.view-rig .sfx-btn { display: grid; }
      generator writes every impeller its own period inline, which is why
      !important is needed here. The power supply fan lives its own life — it
      has a controller of its own and does not spin up. */
-  .rig.on:has(.fan.pulled) .fan-blades:not(.aux) { animation-duration: 0.28s !important; }
+  .rig.on:has(.fan.pulled) .fan-blades:not(.aux) { animation-duration: var(--spin-max) !important; }
   .rig.on .fan.pulled .fan-blades { animation-play-state: paused; }
   .fan.pulled .fan-blades { animation-play-state: paused; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -2078,6 +2100,22 @@ body.view-rig .sfx-btn { display: grid; }
   }
   .pick[data-unit="eth"] .pick-body { transition: transform var(--tug); }
 
+  .rig.on .port-locator.locating .port-outline {
+    stroke: #58deff;
+    stroke-width: 2;
+  }
+  .rig.on .port-locator.locating .led-link:not(.halo) {
+    fill: #b7f9ff;
+    stroke: #58deff;
+    stroke-width: 3;
+  }
+  @keyframes locatePort { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .rig.on .port-locator.locating :is(.led-link, .port-outline) {
+      animation: locatePort 0.8s steps(1, end) infinite;
+    }
+  }
+
   /* ── cpu ──────────────────────────────── */
   /* The processor stays in the socket — what comes off is the heatsink, as if
      by hand. The die is uncovered under it: the same gradient runs over it as
@@ -2273,6 +2311,32 @@ body.view-rig .sfx-btn { display: grid; }
      ones: that pair has higher specificity, so there is nothing to argue
      about. */
   .sq-led { fill-opacity: 0; transition: fill-opacity 0.15s steps(1, end); }
+
+  #service-tag { cursor: pointer; outline: none; }
+  #service-tag-card { pointer-events: none; }
+  .rig.tag-open #scan-contact { pointer-events: all; cursor: zoom-in; }
+  #scan-contact:focus-visible { outline: 2px solid #2aa198; }
+  #contact-card {
+    position: fixed; inset: auto; margin: 0; padding: 0; border: 0;
+    max-width: none; max-height: none; background: transparent;
+    transform-origin: top left; filter: drop-shadow(4px 8px 10px #0009);
+  }
+  body:has(#contact-card[open]) .tag-slide { opacity: 0; }
+  body:has(#contact-card[open]) .rig.zoom .rig-body { will-change: transform; }
+  #contact-card::backdrop { background: rgb(0 10 14 / 30%); }
+  #contact-card svg, #contact-card button { display: block; width: 100%; }
+  #contact-card button { background: none; border: 0; padding: 0; cursor: zoom-out; }
+  #contact-card a { position: absolute; inset: 87.6% 1% 0; border-radius: 10px; }
+  #contact-card a:hover { background: #96d7de25; }
+  #contact-card :focus-visible { outline: 2px solid #2aa198; outline-offset: -3px; }
+  #service-tag:is(:hover, :focus-visible) .tag-grip { fill: #206783; stroke: #b6f3f6; stroke-width: 2; }
+  .tag-slide { transition: transform 0.34s cubic-bezier(0.25, 0.7, 0.25, 1); }
+  .rig.tag-open .tag-slide { transform: translateX(-114px); }
+  .rig.tag-open .tag-arrow { transform: translateX(46px) scaleX(-1); }
+  .rig.lp-open .tag-slide { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .tag-slide { transition: none; }
+  }
 
   /* Выход из сервиса: машина складывается одним движением, а не семью
      щелчками разом. Щелчок — это как узел ставят руками: треть времени он

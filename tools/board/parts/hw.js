@@ -3,6 +3,38 @@
   // computed twice — the gauges in the side column by one formula, the
   // sensors command by another — and the temperatures in them disagreed.
 
+  const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
+
+  function updateThermal(on) {
+    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    const now = performance.now();
+    const nv = nvBag();
+    const { threads, spec } = cpuState(nv);
+    const dt = (now - thermal.at) / 1000;
+    thermal.at = now;
+    const cap = Number(nv.powerLimit) || spec.tdp;
+    const target = thermal.load * cap / spec.tdp;
+    thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
+    thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
+    thermal.workers = 0;
+    for (const shell of shells) {
+      if (!shell.stress) continue;
+      if (!on || !threads) stopStress(shell, 'system unavailable');
+      else {
+        shell.stress.cpuSeconds += shell.stress.share * dt;
+        thermal.workers += shell.stress.workers;
+      }
+    }
+    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    for (const { stress } of shells) {
+      if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
+    }
+    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+      thermal.heat = thermal.fan = 0;
+    }
+    updateFanSpeed(nv);
+  }
+
   function metric(key) {
     const on = rig.classList.contains('on');
     const fansOut = chassis.querySelectorAll('.fan.pulled').length;
@@ -16,11 +48,12 @@
     }
     switch (key) {
       case 'cpu': {
-        const v = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const base = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const v = base + (100 - base) * thermal.load;
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + Math.random() * 4;
+        const v = 42 + fansOut * 6 + thermal.heat * 38;
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
@@ -39,7 +72,8 @@
         // всё, что не процессоры: платы, накопители, вентиляторы.
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
-        const load = 0.18 + Math.random() * 0.06;
+        const base = 0.18 + Math.random() * 0.06;
+        const load = base + (0.96 - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -61,8 +95,12 @@
   // контроллера управления, и заводить здесь вторую таблицу оборотов нельзя —
   // разъедутся рисунок, звук и эта самая команда. Осторожность та же, что у
   // nvBag в term.js: сборка без экрана обязана работать и без него.
-  function fanRpmNow(nv) {
-    try { return fanTargetRpm(nv); } catch (e) { return HW.fan ? HW.fan.rpm_nom : 0; }
+  function fanBaseRpm(nv) {
+    if (counts('.fan.pulled')) return HW.fan.rpm_max;
+    return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
@@ -115,6 +153,13 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  const rma = {
+    opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
+    replacement: HW.bay.find(b => b.bay === 5).serial,
+  };
+  selAdd(rma.opened + '  RMA: bay 4 retired ' + rma.retired, 'muted');
+  selAdd(rma.closed + '  RMA closed: bay 5 installed ' + rma.replacement, 'ok');
+
   cmd({
     name: 'sel', group: 'СОСТОЯНИЕ', brief: 'журнал событий; чтение снимает защёлку',
     usage: 'sel',
@@ -162,6 +207,8 @@
     name: 'sensors', group: 'СОСТОЯНИЕ', brief: 'температуры, обороты, ватты',
     usage: 'sensors [шаблон]', needs: 'power',
     run: function (ctx) {
+      const cpu = metric('cpu');
+      const temp = metric('temp');
       const out = counts('.fan.pulled');
       const dimm = dimmState();
       // Датчик живёт в самом процессоре, и у вынутого спрашивать нечего. Пока
@@ -176,14 +223,15 @@
       const темп = function (n, dv) {
         return снят(n)
           ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
-          : { t: 'CPU' + n + ' Temp      ' + Math.round(metric('temp').v - dv) + ' °C',
-              c: out ? 'warn' : 'ok' };
+          : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
+              c: out || temp.warn ? 'warn' : 'ok' };
       };
       const rows = [
+        { t: 'CPU Load       ' + cpu.text, c: cpu.warn ? 'warn' : 'ok' },
         темп(0, 0),
         темп(1, 2),
         { t: 'Inlet Temp     ' + (21 + Math.round(Math.random() * 2)) + ' °C', c: 'ok' },
-        { t: 'Fan Speed      ' + (fanRpmNow(ctx.nv) + out * 1800) + ' RPM', c: out ? 'warn' : 'ok' },
+        { t: 'Fan Speed      ' + fanRpmNow(ctx.nv) + ' RPM', c: out ? 'warn' : 'ok' },
         { t: 'Fan Policy     ' + fanPolicyNow(ctx.nv), c: 'muted' },
         { t: 'PSU Input      ' + Math.round(metric('power').v) + ' W',
           c: counts('.psu.pulled') ? 'warn' : 'ok' },
@@ -209,7 +257,7 @@
       const rows = [];
       for (let n = 0; n < HW.fan.n; n++) {
         if (pulled.has(n)) { rows.push({ t: 'FAN' + (n + 1) + '  —      removed', c: 'warn' }); continue; }
-        const rpm = base + pulled.size * 1800 + Math.round(Math.random() * 400);
+        const rpm = Math.min(HW.fan.rpm_max, base + Math.round(Math.random() * 100));
         rows.push({ t: 'FAN' + (n + 1) + '  ' + rpm + '  RPM  ok', c: 'ok' });
       }
       // Сводной строки здесь нет намеренно: строка на модуль — это контракт,
@@ -248,23 +296,40 @@
     return out;
   }
 
+  const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
+  const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
+
   cmd({
-    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'накопители в корзине', usage: 'nvme list',
-    complete: function (argv, i) { return i === 1 ? ['list'] : []; },
+    name: 'nvme', group: 'ЖЕЛЕЗО', brief: 'NVMe inventory and SMART health', usage: nvmeUsage,
+    help: ['Use a controller or its namespace: /dev/nvme0 or /dev/nvme0n1.',
+           'For replacement history, run sel or cat ~/rma.txt.'],
+    complete: function (argv, i) {
+      if (i === 1) return ['list', 'smart-log'];
+      if (i !== 2 || argv[1] !== 'smart-log') return [];
+      return nvmeDrives.flatMap(({ b, path }) => fsBayPulled(b.bay) ? [] : [path, path + 'n1']);
+    },
     run: function (ctx) {
-      if (ctx.args[0] && ctx.args[0] !== 'list') return [{ t: 'nvme list', c: 'warn' }];
-      const gone = pulledNums('.bay.pulled', 'unit');
-      const pulledIds = new Set();
-      chassis.querySelectorAll('.bay.pulled').forEach(function (el) {
-        pulledIds.add(Number(String(el.dataset.unit).replace('hdd', '')));
-      });
-      return HW.bay.filter(function (b) { return !b.filler; }).map(function (b) {
-        if (pulledIds.has(b.bay) || gone.has(b.bay)) {
-          return { t: '/dev/nvme' + b.bay + '  —  removed', c: 'warn' };
-        }
-        return { t: '/dev/nvme' + b.bay + '  ' + b.model.padEnd(21) + b.tb + ' TB  '
-                    + b.life + '% life', c: b.kind === 'Optane' ? 'ok' : 'muted' };
-      });
+      const [action = 'list', device] = ctx.args;
+      if (action === 'list' && ctx.args.length <= 1) {
+        return nvmeDrives.map(function ({ b, path }) {
+          const slot = path + ' bay ' + b.bay + '  ';
+          if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
+          return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
+        });
+      }
+      if (action !== 'smart-log' || ctx.args.length !== 2) return [{ t: nvmeUsage, c: 'warn' }];
+      if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
+      const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
+      if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
+      const b = drive.b;
+      return [
+        { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
+        { t: 'serial_number     : ' + b.serial },
+        { t: 'critical_warning  : 0x00' },
+        { t: 'percentage_used   : ' + (100 - b.life) + '%' },
+        { t: 'power_on_hours    : ' + b.power_on_hours },
+        { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },
+      ];
     },
   });
 
@@ -400,7 +465,7 @@
       if (arg === 'cycle') {
         if (!state.powered) { powerOn(); return []; }
         powerOff();
-        wait(1000, function () { powerOn(); });
+        schedulePowerOn(1000);
         return [];
       }
       return [{ t: 'power on|off|cycle', c: 'warn' }];
@@ -412,7 +477,7 @@
     needs: 'power',
     run: function () {
       powerOff();
-      wait(1200, function () { powerOn(); });
+      schedulePowerOn(1200);
       return [{ t: 'graceful shutdown …', c: 'muted' }];
     },
   });

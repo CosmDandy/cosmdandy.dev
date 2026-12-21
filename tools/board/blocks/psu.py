@@ -139,6 +139,21 @@ def render(cv):
         sink_x, sink_w = X_REAR + 62, 173
         sink_y, sink_h = y + 24, 76
         psu.append(finned_sink(sink_x, sink_y, sink_w, sink_h))
+        if k == 0:
+            tx, ty = X_REAR + 240, y + 52
+            psu.append(
+                '<g class="inventory-tag" pointer-events="none">'
+                f'<rect x="{tx+5}" y="{ty-6}" width="45" height="22" rx="1" fill="#c4b58b" fill-opacity="0.09" '
+                'stroke="rgba(196,181,139,0.22)"/>'
+                f'<path transform="translate({tx} {ty})" d="M6 -5h11l-7 1-4 3ZM41 -5h8v9l-2 -7ZM49 9v6h-5l4 -2Z" '
+                'fill="#b7ac89" opacity="0.24"/>'
+                f'<g transform="rotate(-4 {tx+22} {ty+10})" font-family="ui-monospace, Menlo, monospace">'
+                f'<path d="M{tx} {ty}h44v17l-3 3h-41Z" fill="#a19f89" stroke="#172226" stroke-width="0.7"/>'
+                f'<path d="M{tx+41} {ty+20}v-3h3Z" fill="#d5cfb6"/>'
+                f'<path d="M{tx+4} {ty+3}v14" stroke="#425e60" stroke-width="3"/>'
+                f'<text x="{tx+9}" y="{ty+8}" font-size="5" fill="#273237">ASSET</text>'
+                f'<text x="{tx+9}" y="{ty+16}" font-size="7" fill="#101a1e">R4-0182</text>'
+                '</g></g>')
         # Штрих-код вдоль внутреннего торца. Разряды сосчитаны из партномера
         # блока — тем же генератором, что и на наклейке памяти. Прежде штрихи
         # шли через один по остатку от номера позиции: узор, который не менялся
