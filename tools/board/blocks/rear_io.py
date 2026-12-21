@@ -382,7 +382,10 @@ def render(cv):
         return (f'<rect x="{X_IO}" y="{y}" width="86" height="{JACK_H}" rx="3" fill="{fill}" '
                 f'stroke="{edge}"/>'
                 f'{rj45(X_IO+17, y+6, JACK_W)}'
-                + rj_leds(seed, X_IO + 17, y + 6, salt, aux=aux))
+                + ('' if aux else f'<g class="port-locator" data-iface="eth{k}" pointer-events="none">')
+                + rj_leds(seed, X_IO + 17, y + 6, salt, aux=aux)
+                + ('' if aux else f'<rect x="{X_IO+2}" y="{y+2}" width="82" height="{JACK_H-4}" '
+                   'rx="3" fill="none"/></g>'))
 
     cv.add(f'''<g class="pick" data-unit="eth">
   <g class="pick-body">

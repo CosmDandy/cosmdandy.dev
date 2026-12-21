@@ -8,3 +8,19 @@
     transition: transform var(--tug);
   }
   .pick[data-unit="eth"] .pick-body { transition: transform var(--tug); }
+
+  .rig.on .port-locator.locating > rect {
+    stroke: #58deff;
+    stroke-width: 2;
+  }
+  .rig.on .port-locator.locating .led-link:not(.halo) {
+    fill: #b7f9ff;
+    stroke: #58deff;
+    stroke-width: 3;
+  }
+  @keyframes locatePort { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .rig.on .port-locator.locating :is(.led-link, rect) {
+      animation: locatePort 0.8s steps(1, end) infinite;
+    }
+  }

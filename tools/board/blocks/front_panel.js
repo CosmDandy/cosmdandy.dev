@@ -31,7 +31,11 @@
     // The order is exactly what you see in the flesh: first the network card
     // brings its link up, then the BMC starts beating, and only after that
     // does the host start.
-    wait(90, function () { rig.classList.add('net'); line('nic · link up 25G', 'ok'); });
+    wait(90, function () {
+      if (!state.powered) return;
+      rig.classList.add('net');
+      line('nic · link up ' + (fsRiserPulled('1') ? '1G' : pxeSpeed()), 'ok');
+    });
     wait(220, function () { rig.classList.add('bmc'); line('BMC 2.14 · heartbeat', 'ok'); });
     // Экран поднимется через секунду, и подписи ждут его с этой самой минуты:
     // иначе они успевали проступить в промежутке между концом сборки и
