@@ -1303,7 +1303,11 @@
       }
       next = liveBoard.cloneNode(false);
       next.innerHTML = markup;
-      next.setAttribute('viewBox', v.viewBox);
+      const frame = next.firstElementChild;
+      if (frame.localName === 'rect') {
+        const box = next.viewBox.baseVal;
+        box.x = frame.x.baseVal.value + (frame.width.baseVal.value - box.width) / 2;
+      }
       next.setAttribute('inert', '');
     }
     board.replaceWith(next);
@@ -1340,7 +1344,7 @@
       const meta = document.createElement('small');
       const date = document.createElement('time');
       date.textContent = v.date;
-      meta.append((i + 1) + '/' + revs.length + ' · ' + v.sha, date);
+      meta.append(v.ordinal + '/' + revs.at(-1).ordinal + ' · ' + v.sha, date);
       const subject = document.createElement('span');
       subject.textContent = v.subject;
       item.append(meta, subject);
