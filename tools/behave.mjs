@@ -261,7 +261,7 @@ check('passport agrees with the schematic',
 const run = s => page.evaluate(cmd => (window.__rig.exec(cmd) || []).map(r => r.t).join('\n'), s);
 check('terminal responds', (await run('help')).includes('ОБОЛОЧКА'), 'help');
 check('dimm prints 24 of 24', (await run('dimm')).includes('24 of 24'), await run('dimm'));
-check('nvme lists seven drives',
+check('nvme lists the installed drives',
   (await run('nvme list')).split('\n').length === spec.bay.filter(b => !b.filler).length, 'nvme');
 const fansOut = await run('fans');
 check('no invented empty slot in the fan wall', !fansOut.includes('empty'), fansOut.split('\n')[5]);
@@ -1508,6 +1508,152 @@ await clockCmd('power on');
 check('power on resets both uptime and proc', await headerTime() === '00:00:00' &&
       await clockCmd('cat /proc/uptime') === '0.00 0.00', await headerTime());
 await clockPage.close();
+
+const field = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+field.on('pageerror', e => errors.push(String(e)));
+await field.addInitScript(() => localStorage.setItem('rig-state', JSON.stringify({ powered: true, visited: true, lid: true })));
+await field.clock.install({ time: boot });
+await field.goto(url);
+await field.locator('#rig.ready.on #svc-switch').click();
+const fieldCmd = s => field.evaluate(c => window.__rig.exec(c).map(r => r.t).join('\n'), s);
+const choices = s => field.evaluate(c => window.__rig.complete(c), s);
+const pressPart = s => field.locator(s).first().dispatchEvent('click');
+const sw = id => field.locator(id).getAttribute('aria-pressed');
+const tag = field.locator('#service-tag');
+await tag.press('Enter');
+const label = await field.locator('#service-tag-card').textContent();
+check('service tag matches FRU and BMC, opens without motion', await tag.getAttribute('aria-expanded') === 'true' &&
+      label.includes(spec.board.sha) && label.includes(spec.fw.mac) && await field.locator('.tag-qr').count() === 1 &&
+      await tag.evaluate(el => !el.getAnimations().length), label);
+await pressPart('#lp-tab');
+check('the tag and Light Path share the slot', await tag.getAttribute('aria-expanded') === 'false' &&
+      await field.locator('.rig.lp-open').count() === 1, 'lp-open');
+await pressPart('#lp-tab');
+await pressPart('.cpu-slot');
+check('removing the heatsink reveals service marks', await field.locator('.cpu-slot.pulled .thermal-print').count() === 1 &&
+      await field.locator('.heat-shrink').count() && await field.locator('.inventory-tag').count() &&
+      await field.locator('.witness-paint').count(), 'marks');
+await pressPart('.cpu-slot');
+check('the open socket matches the CPU', (await field.locator('#log').textContent()).includes(spec.cpu.socket + ' socket open'), spec.cpu.socket);
+await pressPart('.cpu-slot');
+
+const disks = spec.bay.filter(b => !b.filler);
+const replacement = disks.find(b => b.bay === 5);
+const smart = await Promise.all(disks.map(b => fieldCmd('nvme smart-log /dev/nvme' + b.bay)));
+check('each Optane has its own SMART history and bay 5 is newer',
+      smart.every((s, i) => s.includes(disks[i].serial) && s.includes(': ' + disks[i].power_on_hours) &&
+        s.includes(': ' + (100 - disks[i].life) + '%')) && new Set(disks.map(b => b.life)).size === disks.length &&
+      disks.every(b => b === replacement || b.power_on_hours > replacement.power_on_hours), smart.join('\n'));
+const devices = await fieldCmd('ls /dev');
+const rmaNote = await fieldCmd('cat ~/rma.txt');
+check('bay 4 stays empty in the journal, inventory and /dev', (await fieldCmd('sel')).includes('bay 4 retired') &&
+      rmaNote.includes(replacement.serial) && rmaNote.includes('Bay 4') && !devices.includes('nvme4') && devices.includes('nvme5n1') &&
+      (await fieldCmd('nvme smart-log /dev/nvme4')).includes('No such device'), devices);
+const caddy = '.bay[data-unit="hdd5"]';
+await pressPart(caddy);
+await pressPart(caddy);
+check('a removed drive drops out of SMART, /dev and completion', !(await fieldCmd('ls /dev')).includes('nvme5') &&
+      !(await choices('nvme smart-log /dev/nvme5')).length && (await fieldCmd('nvme smart-log /dev/nvme5n1')).includes('No such device'), 'bay 5');
+await pressPart(caddy);
+await pressPart(caddy);
+check('reseating restores the same namespace', (await fieldCmd('nvme smart-log /dev/nvme5n1')).includes(replacement.serial), 'bay 5');
+
+const neighbors = await fieldCmd('lldpctl');
+check('LLDP and optical diagnostics follow the SFP+ card', neighbors.includes('leaf-01') && neighbors.includes('leaf-02') &&
+      (await fieldCmd('ethtool -m sfp0')).includes('dBm') && (await fieldCmd('ethtool -m eth0')).includes('no optical module') &&
+      (await choices('ethtool -m ')).join() === 'sfp0,sfp1', neighbors);
+await field.clock.pauseAt(boot + 60000);
+const terminal = field.locator('#terminal');
+const frame = await terminal.boundingBox();
+await fieldCmd('ethtool -p sfp0 10');
+const lamp = field.locator('.port-locator.locating');
+const shifted = await terminal.boundingBox();
+check('only the requested physical port lights up, outside the terminal', await lamp.getAttribute('data-iface') === 'sfp0' &&
+      shifted.x + shifted.width <= (await lamp.boundingBox()).x &&
+      await lamp.locator('.port-outline').evaluate(el => getComputedStyle(el).stroke !== 'none' && !el.getAnimations().length), JSON.stringify(shifted));
+await field.clock.runFor(10050);
+check('port identification expires and preserves the terminal layout', !await lamp.count() &&
+      JSON.stringify(await terminal.boundingBox()) === JSON.stringify(frame), 'locator');
+await fieldCmd('ethtool -p sfp1 10');
+const uplink = '.riser[data-riser="1"]';
+await pressPart(uplink);
+check('pulling the NIC cancels identify and removes both uplinks', !await lamp.count() && !(await fieldCmd('lldpctl')).includes('sfp') &&
+      !(await choices('ethtool -m ')).length && (await fieldCmd('ethtool -m sfp1')).includes('no such interface'), 'riser 1');
+await pressPart(uplink);
+
+const sample = async () => {
+  const s = await fieldCmd('sensors');
+  return { watts: +s.match(/PSU Input\s+(\d+)/)[1], temp: +s.match(/CPU0 Temp\s+(\d+)/)[1], rpm: +s.match(/Fan Speed\s+(\d+)/)[1] };
+};
+const idle = await sample();
+await fieldCmd('stress-ng --cpu 0 --timeout 20s');
+await fieldCmd('term');
+const loaded = await sample();
+await field.clock.runFor(6000);
+const hot = await sample();
+check('CPU power rises before the temperature and fan speed', loaded.watts > idle.watts && loaded.temp === idle.temp &&
+      hot.temp > loaded.temp && hot.rpm > loaded.rpm, JSON.stringify({ idle, loaded, hot }));
+await fieldCmd('top');
+const processes = () => field.locator('#terminal-2 .terminal-top').textContent();
+const cpuTimes = async () => [...(await processes()).matchAll(/(\d+:\d+\.\d+) stress-ng/g)].map(m => m[1]);
+const firstTime = (await cpuTimes())[0];
+await pressPart('#terminal-2 .terminal-new');
+await fieldCmd('stress-ng --cpu 0 --timeout 3s');
+await field.clock.runFor(1000);
+const shared = await cpuTimes();
+check('concurrent stress jobs share CPU without losing elapsed time', shared.length === 2 && shared[0] > firstTime, shared.join());
+await pressPart('#dock-terminal');
+await field.keyboard.press('Control+c');
+check('Ctrl+C interrupts only the owning session', (await cpuTimes()).length === 1 &&
+      (await field.locator('#log').textContent()).includes('interrupted'), await processes());
+await field.clock.runFor(2100);
+const cooling = await sample();
+await field.clock.runFor(12000);
+const cooler = await sample();
+check('timeout releases the CPU while fans and temperature settle gradually', !(await cpuTimes()).length &&
+      (await field.locator('#log-3').textContent()).includes('completed in 3s') && cooling.watts < hot.watts &&
+      cooling.temp > cooler.temp && cooler.temp > idle.temp && cooling.rpm > cooler.rpm, JSON.stringify({ cooling, cooler }));
+await fieldCmd('stress-ng --cpu 0');
+await pressPart('#j29');
+check('J29 is locked while powered', await sw('#j29') === 'false', 'J29');
+await pressPart('#power');
+check('power loss stops the workload', !await field.locator('input[readonly]').count(), 'stress-ng');
+await pressPart('#sw4-1');
+await pressPart('#sw3-1');
+check('SPI write protection blocks clear CMOS', (await field.locator('#log').textContent()).includes('write protection first'), 'SW4.1');
+await pressPart('#sw4-1');
+await pressPart('#sw3-2');
+await field.clock.runFor(1500);
+check('BMC reset is momentary', await sw('#sw3-2') === 'false' && (await field.locator('#log').textContent()).includes('BMC ready'), 'SW3.2');
+const [oldest] = JSON.parse(await readFile(join(ROOT, 'history/index.json'), 'utf8'));
+await pressPart('#j29-backup');
+await fieldCmd('power on');
+const backup = field.locator('.backup-bios');
+await field.clock.runFor(250);
+check('the installed optical card negotiates 10G', (await field.locator('#log').textContent()).includes('nic · link up 10G'), 'speed');
+await backup.locator('[role=status]').filter({ hasText: oldest.sha }).waitFor({ timeout: 5000 });
+check('J29 loads the first archived SVG', await backup.locator('img').evaluate(el => el.naturalWidth > 0), oldest.sha);
+await field.keyboard.press('Escape');
+check('Escape restores the live board with primary selected', !await backup.count() && await sw('#j29-primary') === 'true' &&
+      (await sample()).temp === idle.temp, 'J29');
+await field.route('**/history/index.json', r => r.fulfill({ status: 404 }));
+await pressPart(uplink);
+await fieldCmd('reboot');
+await pressPart('#j29');
+await pressPart('#power');
+await field.clock.runFor(1500);
+await backup.getByText('Archive unavailable', { exact: false }).first().waitFor({ timeout: 5000 });
+check('manual power-on supersedes a scheduled restart', await backup.count() === 1, 'reboot');
+check('without the card only the 1G link comes up', (await field.locator('#log').textContent()).includes('nic · link up 1G'), 'speed');
+await pressPart('.backup-bios button');
+check('an unavailable archive does not strand the visitor', !await backup.count() && await sw('#j29') === 'false', 'archive');
+await field.clock.resume();
+await field.evaluate(() => localStorage.setItem('rig-nv', JSON.stringify({ above4g: 'Disabled' })));
+await field.reload();
+await field.locator('#rig.ready.on #svc-switch').click();
+check('unconfigured PCIe cards expose no optical interfaces', !(await fieldCmd('ls /sys/class/net')).includes('sfp') &&
+      !(await fieldCmd('lldpctl')).includes('sfp') && (await fieldCmd('ethtool -p sfp0 10')).includes('no such interface'), 'Above 4G');
+await field.close();
 
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);
