@@ -1546,10 +1546,11 @@ const vcard = await readFile(await contactDownload.path(), 'utf8');
 check('download uses vCard 3.0 with CRLF line endings',
       vcard.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\n') && vcard.endsWith('\r\nEND:VCARD\r\n') &&
       !/[\r\n]/.test(vcard.replaceAll('\r\n', '')), vcard);
-check('download has one website and a Telegram messenger',
+check('download keeps email and website without Telegram',
       contactDownload.suggestedFilename() === 'cosmdandy.vcf' &&
+      vcard.includes('EMAIL:i@cosmdandy.dev\r\n') &&
       vcard.match(/^URL.*$/gm)?.join() === 'URL:https://cosmdandy.dev/' &&
-      vcard.split('\r\n').includes('IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy'), vcard);
+      !/IMPP|telegram|tg:|t\.me\//i.test(vcard), vcard);
 await field.keyboard.press('Escape');
 check('closing the vCard preserves SERVICE and the open tag', await field.locator('#rig.service.tag-open').count() === 1 &&
       !await enlargedTag.count() && await field.locator('#scan-contact:focus').count() === 1, 'contact-card');
