@@ -51,7 +51,7 @@
      generator writes every impeller its own period inline, which is why
      !important is needed here. The power supply fan lives its own life — it
      has a controller of its own and does not spin up. */
-  .rig.on:has(.fan.pulled) .fan-blades:not(.aux) { animation-duration: 0.28s !important; }
+  .rig.on:has(.fan.pulled) .fan-blades:not(.aux) { animation-duration: var(--spin-max) !important; }
   .rig.on .fan.pulled .fan-blades { animation-play-state: paused; }
   .fan.pulled .fan-blades { animation-play-state: paused; }
   @keyframes spin { to { transform: rotate(360deg); } }

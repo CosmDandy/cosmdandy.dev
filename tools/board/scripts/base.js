@@ -439,6 +439,7 @@
     log.appendChild(d);
     while (log.children.length > 400) log.removeChild(log.firstChild);
     log.scrollTop = log.scrollHeight;
+    return d;
   }
 
 
@@ -784,17 +785,21 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
+    updateThermal(on);
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
     for (const shell of shells) {
       shell.uptime.textContent = time;
-      if (shell.monitor.hidden) continue;
+      if (shell.monitor.hidden && !shell.stress) continue;
       if (!on) closeTop(shell);
       else if (!shell.terminal.hidden && (!terminalMaximized || shell === activeShell) &&
                !document.hidden && !screenOpen() && rig.matches('.service:not(.zoom)')) {
-        sample ||= topSample(s);
-        renderTop(shell.monitor, sample, time);
+        if (shell.stress) renderStress(shell.stress);
+        else {
+          sample ||= topSample(s);
+          renderTop(shell.monitor, sample, time);
+        }
       }
     }
   }

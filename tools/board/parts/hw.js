@@ -3,6 +3,32 @@
   // computed twice — the gauges in the side column by one formula, the
   // sensors command by another — and the temperatures in them disagreed.
 
+  const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
+
+  function updateThermal(on) {
+    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    const now = performance.now();
+    const nv = nvBag();
+    const { threads, spec } = cpuState(nv);
+    const dt = (now - thermal.at) / 1000;
+    thermal.at = now;
+    const cap = Number(nv.powerLimit) || spec.tdp;
+    const target = thermal.load * cap / spec.tdp;
+    thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
+    thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
+    thermal.workers = 0;
+    for (const shell of shells) {
+      if (!shell.stress) continue;
+      if (!on || !threads) stopStress(shell, 'system unavailable');
+      else thermal.workers += shell.stress.workers;
+    }
+    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    if (!on || (!thermal.workers && thermal.heat < 0.005 && thermal.fan < 0.005)) {
+      thermal.heat = thermal.fan = 0;
+    }
+    updateFanSpeed(nv);
+  }
+
   function metric(key) {
     const on = rig.classList.contains('on');
     const fansOut = chassis.querySelectorAll('.fan.pulled').length;
@@ -16,11 +42,12 @@
     }
     switch (key) {
       case 'cpu': {
-        const v = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const base = 34 + Math.sin(Date.now() / 9000) * 12 + Math.random() * 9;
+        const v = base + (100 - base) * thermal.load;
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + Math.random() * 4;
+        const v = 42 + fansOut * 6 + thermal.heat * 38;
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
@@ -39,7 +66,8 @@
         // всё, что не процессоры: платы, накопители, вентиляторы.
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
-        const load = 0.18 + Math.random() * 0.06;
+        const base = 0.18 + Math.random() * 0.06;
+        const load = base + (0.96 - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -61,8 +89,12 @@
   // контроллера управления, и заводить здесь вторую таблицу оборотов нельзя —
   // разъедутся рисунок, звук и эта самая команда. Осторожность та же, что у
   // nvBag в term.js: сборка без экрана обязана работать и без него.
-  function fanRpmNow(nv) {
-    try { return fanTargetRpm(nv); } catch (e) { return HW.fan ? HW.fan.rpm_nom : 0; }
+  function fanBaseRpm(nv) {
+    if (counts('.fan.pulled')) return HW.fan.rpm_max;
+    return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
@@ -169,6 +201,8 @@
     name: 'sensors', group: 'СОСТОЯНИЕ', brief: 'температуры, обороты, ватты',
     usage: 'sensors [шаблон]', needs: 'power',
     run: function (ctx) {
+      const cpu = metric('cpu');
+      const temp = metric('temp');
       const out = counts('.fan.pulled');
       const dimm = dimmState();
       // Датчик живёт в самом процессоре, и у вынутого спрашивать нечего. Пока
@@ -183,14 +217,15 @@
       const темп = function (n, dv) {
         return снят(n)
           ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
-          : { t: 'CPU' + n + ' Temp      ' + Math.round(metric('temp').v - dv) + ' °C',
-              c: out ? 'warn' : 'ok' };
+          : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
+              c: out || temp.warn ? 'warn' : 'ok' };
       };
       const rows = [
+        { t: 'CPU Load       ' + cpu.text, c: cpu.warn ? 'warn' : 'ok' },
         темп(0, 0),
         темп(1, 2),
         { t: 'Inlet Temp     ' + (21 + Math.round(Math.random() * 2)) + ' °C', c: 'ok' },
-        { t: 'Fan Speed      ' + (fanRpmNow(ctx.nv) + out * 1800) + ' RPM', c: out ? 'warn' : 'ok' },
+        { t: 'Fan Speed      ' + fanRpmNow(ctx.nv) + ' RPM', c: out ? 'warn' : 'ok' },
         { t: 'Fan Policy     ' + fanPolicyNow(ctx.nv), c: 'muted' },
         { t: 'PSU Input      ' + Math.round(metric('power').v) + ' W',
           c: counts('.psu.pulled') ? 'warn' : 'ok' },
@@ -216,7 +251,7 @@
       const rows = [];
       for (let n = 0; n < HW.fan.n; n++) {
         if (pulled.has(n)) { rows.push({ t: 'FAN' + (n + 1) + '  —      removed', c: 'warn' }); continue; }
-        const rpm = base + pulled.size * 1800 + Math.round(Math.random() * 400);
+        const rpm = Math.min(HW.fan.rpm_max, base + Math.round(Math.random() * 100));
         rows.push({ t: 'FAN' + (n + 1) + '  ' + rpm + '  RPM  ok', c: 'ok' });
       }
       // Сводной строки здесь нет намеренно: строка на модуль — это контракт,

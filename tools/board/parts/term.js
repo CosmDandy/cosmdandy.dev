@@ -397,6 +397,10 @@
   }
 
   function exitTerminal() {
+    if (activeShell.stress) {
+      stopStress(activeShell, 'session closed');
+      tick();
+    }
     if (shells.length === 1) {
       activeShell.ended = true;
       svcOn(false);
@@ -550,6 +554,63 @@
     focusTerminal();
   });
 
+  function renderStress({ row, end }) {
+    const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    row.textContent = [left + 's', 'CPU ' + metric('cpu').text, metric('power').text,
+                       metric('temp').text, fanRpmNow(nvBag()) + ' RPM'].join(' · ');
+  }
+
+  function stopStress(shell, reason) {
+    clearTimeout(shell.stress.timer);
+    shell.stress = null;
+    shell.prompt.readOnly = false;
+    shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
+    line('stress-ng: ' + reason, 'muted', shell.log);
+  }
+
+  const stressUsage = 'stress-ng --cpu 0 --timeout 20s';
+  cmd({
+    name: 'stress-ng', group: 'СОСТОЯНИЕ', brief: 'Simulate CPU load and watch cooling',
+    usage: stressUsage, needs: 'power', sink: true,
+    help: ['--cpu N: worker count (0 = all logical CPUs).',
+           '--timeout Ns: 1–3600 seconds (default 20s).',
+           'Ctrl+C stops this run. Use + to watch top or sensors in another terminal.'],
+    complete: function (argv, i) {
+      if (i % 2) return ['--cpu', '--timeout'].filter(flag => !argv.includes(flag));
+      return argv[i - 1] === '--cpu' ? ['0'] : ['20s'];
+    },
+    run: function ({ args, nv }) {
+      const shell = activeShell;
+      if (shell.stress) return [{ t: 'stress-ng: already running here', c: 'warn' }];
+      let workers, seconds;
+      for (let i = 0; i < args.length; i += 2) {
+        const value = args[i + 1];
+        if (args[i] === '--cpu' && workers === undefined && /^\d+$/.test(value)) workers = Number(value);
+        else if (args[i] === '--timeout' && seconds === undefined && /^\d+s?$/.test(value)) seconds = parseInt(value, 10);
+        else return [{ t: 'Usage: ' + stressUsage, c: 'warn' }];
+      }
+      seconds ??= 20;
+      const { threads } = cpuState(nv);
+      if (!threads) return [{ t: 'stress-ng: no CPUs available', c: 'warn' }];
+      if (workers === undefined || workers > threads || seconds < 1 || seconds > 3600) {
+        return [{ t: 'Usage: ' + stressUsage + ' (0–' + threads + ' workers, 1–3600s)', c: 'warn' }];
+      }
+      workers ||= threads;
+      line('stress-ng: simulating ' + workers + ' CPU workers for ' + seconds + 's', 'ok', shell.log);
+      const row = line('', 'muted', shell.log);
+      const timer = setTimeout(function () {
+        stopStress(shell, 'completed in ' + seconds + 's');
+        tick();
+      }, seconds * 1000);
+      shell.stress = { workers, timer, row, start: upSeconds(), end: performance.now() + seconds * 1000 };
+      shell.prompt.readOnly = true;
+      shell.prompt.placeholder = 'Ctrl+C to stop';
+      tick();
+      shell.log.scrollTop = shell.log.scrollHeight;
+      return [];
+    },
+  });
+
   function bindPrompt(shell) {
     const { terminal, prompt: promptInput, ghost: ghostRest, history, log } = shell;
     const ghostTyped = terminal.querySelector('.ghost-typed');
@@ -579,6 +640,7 @@
 
     terminal.querySelector('form').addEventListener('submit', function (e) {
       e.preventDefault();
+      if (shell.stress) return;
       const raw = promptInput.value.trim();
       promptInput.value = '';
       paintGhost();
@@ -591,6 +653,14 @@
     promptInput.addEventListener('scroll', paintGhost);
 
     promptInput.addEventListener('keydown', function (e) {
+      if (shell.stress) {
+        if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          stopStress(shell, '^C interrupted');
+          tick();
+        }
+        return;
+      }
       // We do not hang Ctrl+W: in a browser it closes the tab and cannot be
       // cancelled.
       if (e.ctrlKey && !e.altKey && !e.metaKey) {
