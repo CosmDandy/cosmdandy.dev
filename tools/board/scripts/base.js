@@ -384,6 +384,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const control = e.target.closest('.service-control');
+      if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
         // Наведение на узел — работа с узлом, приближение тут ни при чём.
         if (screenOpen() || drag?.moved || e.target.closest('a, [role="button"]') ||
@@ -836,6 +838,7 @@
     const on = rig.classList.toggle('service');
     sfx('click');
     serviceTools.inert = !on || screenOpen();
+    syncServiceControls();
     if (on && !rig.classList.contains('zoom')) startTerminals();
     line(on ? 'service mode engaged · type help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
@@ -872,6 +875,8 @@
     updateFault();
   }
   onBoard('svc-switch', toggleService);
+
+  // @block: service
 
   // Выйти из сервисного режима нужно уметь всегда, а выключатель нарисован на
   // плате — то есть ровно там, где схемы может и не оказаться. Два запасных
@@ -1376,6 +1381,7 @@
     if (rig.classList.contains('lid-off') !== off) sfx('lid');
     rig.classList.toggle('lid-off', off);
     state.lid = off; save();
+    syncServiceControls();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.

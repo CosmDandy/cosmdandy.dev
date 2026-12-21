@@ -385,6 +385,10 @@
   // темноты. Что делать дальше — вопрос к прошивке, и ответ у неё записан
   // одной строкой.
   function acRestorePolicy(wasOn) {
+    if (!serviceSwitch('sw3-3')) {
+      line('SW3.3 · automatic AC recovery inhibited', 'warn');
+      return;
+    }
     const mode = nv.acRestore;
     const up = mode === 'Always On' || (mode === 'Last State' && wasOn);
     if (!up) {
@@ -535,7 +539,8 @@
     push('Fan Speed Policy: ' + fanPolicyEffective() + ' · ' + fanTargetRpm() + ' rpm', 'muted', 120);
     if (nv.mode === 'UEFI' && nv.secureBoot === 'Disabled') push('Secure Boot: Disabled', 'warn', 140);
     if (nv.sol === 'Enabled') push('Console redirection ... COM1 ' + nv.solBaud + ' 8N1', 'muted', 120, 0x99);
-    if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
+    if (serviceSwitch('sw4-2')) push('SW4.2 · ME watchdog disabled', 'warn', 120);
+    else if (nv.watchdog === 'Enabled') push('ASR watchdog armed: ' + nv.watchdogMin + ' min', 'muted', 120);
 
     push('Boot order: ' + nv.bootOrder.map(function (k) { return BOOT_POST_LABEL[k]; }).join(' → '),
          'muted', 180, 0xae);
@@ -702,7 +707,7 @@
 
   function armWatchdog() {
     disarmWatchdog();
-    if (nv.watchdog !== 'Enabled') return;
+    if (nv.watchdog !== 'Enabled' || serviceSwitch('sw4-2')) return;
     const ms = Math.max(1, Number(nv.watchdogMin) || 1) * 60000;
     watchdogTimer = window.setTimeout(function () {
       watchdogTimer = null;
@@ -1418,6 +1423,10 @@
   }
 
   function commitSetup(stay) {
+    if (serviceSwitch('sw4-1')) {
+      openHelp('SPI write protection', 'Changes not saved. Turn off SW4.1 on the board to enable writes.');
+      return;
+    }
     const before = JSON.stringify(nv);
     nv = cloneNv(nvDraft);
     saveNv();
@@ -1496,10 +1505,10 @@
   // Окно помощи — то самое, что в Aptio открывается по F1: рамка с легендой
   // клавиш. Раньше подсказка уходила строкой в консоль, а консоль в этот момент
   // лежит под экраном и помечена inert — то есть не появлялась нигде.
-  function openHelp() {
+  function openHelp(title, text) {
     overlay = {
-      kind: 'help', title: 'General Help',
-      text: [
+      kind: 'help', title: title || 'General Help',
+      text: text || [
         '  ↑ ↓        Select Item',
         '  ← →        Select Screen',
         '  Enter      Select / Sub-Menu',
