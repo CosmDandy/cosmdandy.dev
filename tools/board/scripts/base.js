@@ -887,7 +887,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || contactCard.open) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;

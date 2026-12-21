@@ -1530,6 +1530,12 @@ const label = await field.locator('#service-tag-card').textContent();
 check('service tag matches FRU and BMC, opens without motion', await tag.getAttribute('aria-expanded') === 'true' &&
       label.includes(spec.board.sha) && label.includes(spec.fw.mac) && await field.locator('.tag-qr').count() === 1 &&
       await tag.evaluate(el => !el.getAnimations().length), label);
+await field.keyboard.press('Enter');
+check('the enlarged vCard uses the tag QR', await field.locator('#contact-card[open] use[href="#vcard-code"]').count() === 1 &&
+      await field.locator('#contact-card a[download]').getAttribute('href') === 'assets/cosmdandy.vcf', 'contact-card');
+await field.keyboard.press('Escape');
+check('closing the vCard preserves SERVICE and the open tag', await field.locator('#rig.service.tag-open').count() === 1 &&
+      !await field.locator('#contact-card[open]').count(), 'contact-card');
 await pressPart('#lp-tab');
 check('the tag and Light Path share the slot', await tag.getAttribute('aria-expanded') === 'false' &&
       await field.locator('.rig.lp-open').count() === 1, 'lp-open');

@@ -42,6 +42,17 @@
 
   #service-tag { cursor: pointer; outline: none; }
   #service-tag-card { pointer-events: none; }
+  .rig.tag-open #scan-contact { pointer-events: all; cursor: zoom-in; }
+  #scan-contact:focus-visible { outline: 2px solid #2aa198; }
+  #contact-card {
+    width: min(390px, 78vw, 70vh); margin: auto; padding: 0; border: 0; border-radius: 12px;
+    background: white; color: #102127; font: 14px/1.4 ui-monospace, monospace;
+  }
+  #contact-card::backdrop { background: rgb(0 10 14 / 75%); }
+  #contact-card svg { display: block; width: 100%; }
+  #contact-card form { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; }
+  #contact-card button { background: none; color: inherit; border: 0; padding: 6px; cursor: pointer; font: inherit; }
+  #contact-card a { color: #006664; padding: 14px 20px; display: block; text-align: center; }
   #service-tag:is(:hover, :focus-visible) .tag-grip { fill: #206783; stroke: #b6f3f6; stroke-width: 2; }
   .tag-slide { transition: transform 0.34s cubic-bezier(0.25, 0.7, 0.25, 1); }
   .rig.tag-open .tag-slide { transform: translateX(-114px); }

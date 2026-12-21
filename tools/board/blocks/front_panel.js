@@ -112,7 +112,18 @@
   });
 
   const serviceTag = document.getElementById('service-tag');
+  const scanContact = document.getElementById('scan-contact');
+  const contactCard = document.getElementById('contact-card');
+  onBoard('scan-contact', function () {
+    hideLinkHint();
+    contactCard.showModal();
+  });
+  contactCard.addEventListener('click', function (e) {
+    if (e.target === contactCard) contactCard.close();
+  });
   function setServiceTag(open) {
+    scanContact.tabIndex = open ? 0 : -1;
+    serviceTag.querySelector('.tag-label').textContent = open ? 'CLICK QR' : 'ID TAG';
     rig.classList.toggle('tag-open', open);
     serviceTag.setAttribute('aria-expanded', String(open));
     serviceTag.querySelector('title').textContent = open ? 'Stow service tag' : 'Pull service tag';
@@ -129,6 +140,8 @@
   serviceTag.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      if (!e.repeat) toggleServiceTag();
+      if (e.repeat) return;
+      toggleServiceTag();
+      if (rig.classList.contains('tag-open')) scanContact.focus({ preventScroll: true });
     }
   });
