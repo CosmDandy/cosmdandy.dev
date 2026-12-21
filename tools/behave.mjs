@@ -1531,11 +1531,26 @@ check('service tag matches FRU and BMC, opens without motion', await tag.getAttr
       label.includes(spec.board.sha) && label.includes(spec.fw.mac) && await field.locator('.tag-qr').count() === 1 &&
       await tag.evaluate(el => !el.getAnimations().length), label);
 await field.keyboard.press('Enter');
-check('the enlarged vCard uses the tag QR', await field.locator('#contact-card[open] use[href="#vcard-code"]').count() === 1 &&
-      await field.locator('#contact-card a[download]').getAttribute('href') === 'assets/cosmdandy.vcf', 'contact-card');
+const enlargedTag = field.locator('#contact-card[open]');
+const enlargedBox = await enlargedTag.boundingBox();
+const plateBox = await field.locator('#tag-plate').evaluate(el => el.getBoundingClientRect().toJSON());
+check('the whole tag enlarges from the exposed corner without motion',
+      await enlargedTag.locator('use[href="#tag-plate"], use[href="#tag-handle"]').count() === 2 &&
+      await field.locator('#tag-plate .tag-qr').count() === 1 &&
+      await enlargedTag.evaluate(el => !el.getAnimations().length) &&
+      Math.abs(enlargedBox.x - plateBox.x) < 1 && Math.abs(enlargedBox.y - plateBox.y) < 1 &&
+      enlargedBox.width > 2 * plateBox.width && enlargedBox.y + enlargedBox.height <= field.viewportSize().height,
+      JSON.stringify({ enlargedBox, plateBox }));
+const [contactDownload] = await Promise.all([field.waitForEvent('download'), enlargedTag.locator('a[download]').click()]);
+const vcard = await readFile(await contactDownload.path(), 'utf8');
+check('download has one website and a labeled Telegram messenger',
+      contactDownload.suggestedFilename() === 'cosmdandy.vcf' &&
+      vcard.match(/^URL.*$/gm)?.join() === 'URL:https://cosmdandy.dev/' &&
+      vcard.includes('item1.IMPP;X-SERVICE-TYPE=Telegram:tg://resolve?domain=cosmdandy') &&
+      vcard.includes('item1.X-ABLabel:Telegram'), vcard);
 await field.keyboard.press('Escape');
 check('closing the vCard preserves SERVICE and the open tag', await field.locator('#rig.service.tag-open').count() === 1 &&
-      !await field.locator('#contact-card[open]').count(), 'contact-card');
+      !await enlargedTag.count() && await field.locator('#scan-contact:focus').count() === 1, 'contact-card');
 await pressPart('#lp-tab');
 check('the tag and Light Path share the slot', await tag.getAttribute('aria-expanded') === 'false' &&
       await field.locator('.rig.lp-open').count() === 1, 'lp-open');

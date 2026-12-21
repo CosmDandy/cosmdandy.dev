@@ -114,12 +114,35 @@
   const serviceTag = document.getElementById('service-tag');
   const scanContact = document.getElementById('scan-contact');
   const contactCard = document.getElementById('contact-card');
+  function fitContactTag() {
+    const plate = document.getElementById('tag-plate').getBoundingClientRect();
+    const grip = serviceTag.getBoundingClientRect();
+    const right = grip.right + plate.left > innerWidth;
+    const bottom = grip.bottom + plate.top > innerHeight;
+    const x = Math.max(8, right ? innerWidth - grip.right : plate.left);
+    const y = Math.max(8, bottom ? innerHeight - grip.bottom : plate.top);
+    const width = Math.min(464, innerWidth - x - 8, (innerHeight - y - 8) * 116 / 186);
+    Object.assign(contactCard.style, {
+      left: (right ? innerWidth - x - width : x) + 'px',
+      top: (bottom ? innerHeight - y - width * 186 / 116 : y) + 'px',
+      width: width + 'px', transformOrigin: (right ? 'right' : 'left') + (bottom ? ' bottom' : ' top')
+    });
+    return grip.width / width;
+  }
   onBoard('scan-contact', function () {
     hideLinkHint();
+    rig.querySelectorAll('.tag-slide').forEach(el => el.getAnimations().forEach(a => a.finish()));
+    const scale = fitContactTag();
     contactCard.showModal();
+    if (!reduced) contactCard.animate([{ transform: `scale(${scale})` }, { transform: 'none' }],
+                                     { duration: 220, easing: 'ease-out' });
+  });
+  window.addEventListener('resize', function () {
+    if (!contactCard.open) return;
+    if (wide.matches) fitContactTag(); else contactCard.close();
   });
   contactCard.addEventListener('click', function (e) {
-    if (e.target === contactCard) contactCard.close();
+    if (!e.target.closest('a')) contactCard.close();
   });
   function setServiceTag(open) {
     scanContact.tabIndex = open ? 0 : -1;
