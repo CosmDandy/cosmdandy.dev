@@ -53,6 +53,8 @@
     return svg;
   }
   const pending = [];
+  const duration = 8000;
+  toast.style.setProperty('--badge-duration', duration + 'ms');
   function announce() {
     const id = pending[0];
     const label = document.createElement('strong');
@@ -66,10 +68,17 @@
       toast.replaceChildren();
       pending.shift();
       if (pending.length) announce();
-    }, 3600);
+    }, duration);
   }
   function update() {
-    scores.textContent = `Achievements ${earned.size}/${ids.length}`;
+    const count = earned.size + '/' + ids.length;
+    scores.textContent = 'Achievements ' + count;
+    dialog.querySelector('h2 span').textContent = count;
+    dialog.querySelector('header div').replaceChildren(...ids.map((_, i) => {
+      const segment = document.createElement('span');
+      segment.classList.toggle('filled', i < earned.size);
+      return segment;
+    }));
     dialog.querySelector('ol').replaceChildren(...ids.map(id => {
       const row = document.createElement('li');
       const title = document.createElement('strong');
@@ -99,7 +108,22 @@
   };
   read();
   scores.hidden = false;
-  scores.onclick = () => { read(); dialog.showModal(); };
+  scores.onclick = () => {
+    read();
+    dialog.showModal();
+    dialog.querySelector('ol').scrollTop = 0;
+    dialog.classList.add('shown');
+  };
+  function dismiss(e) {
+    e.preventDefault();
+    if (!dialog.classList.contains('shown')) return;
+    dialog.classList.remove('shown');
+    const transitions = dialog.getAnimations();
+    if (!transitions.length) return dialog.close();
+    Promise.allSettled(transitions.map(a => a.finished)).then(() => dialog.close());
+  }
+  dialog.oncancel = dismiss;
+  dialog.querySelector('button').onclick = dismiss;
   window.addEventListener('keydown', e => {
     if (dialog.open) e.stopPropagation();
   }, true);
