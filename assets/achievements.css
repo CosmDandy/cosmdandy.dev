@@ -1,0 +1,46 @@
+#awards {
+    width: min(94vw, 510px);
+}
+#awards header {
+    padding-bottom: 12px;
+}
+#awards header div {
+    gap: 2px;
+}
+#awards select {
+    margin: 0 9px 9px;
+    border: 2px solid #111;
+    padding: 8px;
+    color: #fff;
+    background: #383838;
+    font: inherit;
+    cursor: pointer;
+    color-scheme: dark;
+}
+#awards :is(select, ol):focus-visible, #scores:focus-visible {
+    outline: 2px solid #ffdf51;
+    outline-offset: 2px;
+}
+#awards li small {
+    display: block;
+    font-size: 12px;
+    margin-bottom: 4px;
+    color: #bcbcbc;
+}
+#awards li small .Common { color: #cbe8c6; }
+#awards li small .Rare { color: #83d6ff; }
+#awards li small .Epic { color: #d3acff; }
+#awards li small .Legendary { color: #ffbf63; }
+#awards li.unlocked {
+    box-shadow: inset 3px 0 #94ed62;
+    background: #21251f;
+}
+@media (max-height: 440px) {
+    #awards { max-height: 96dvh; }
+    #awards header { padding: 8px 12px; }
+    #awards p { padding: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #awards, #awards::backdrop { transition: none; }
+    #earned > div { animation: none; }
+}
