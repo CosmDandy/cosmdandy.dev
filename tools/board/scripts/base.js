@@ -71,6 +71,7 @@
 
   function finishAssembly() {
     rig.classList.remove('assembly');
+    if (desktopActive) syncAccess();
   }
 
   // Конец сборки узнаём у самих анимаций, а не по часам. Таймер идёт по
@@ -134,6 +135,15 @@
   }
 
   /** Reassemble the machine: pull the units and seat them again on schedule. */
+  function assemble() {
+    if (!rig.classList.contains('lid-off')) setLid(true);
+    whenSeated(function () {
+      finishAssembly();
+      line('all units seated · power on', 'ok');
+      powerOn();
+    });
+  }
+
   function reassemble() {
     if (rig.classList.contains('assembly')) return;
     // Собирают машину обесточенной: на живой ни планку не воткнёшь, ни
@@ -154,12 +164,7 @@
     rig.classList.add('assembly');
     // Только здесь, а не в первой сборке при загрузке: та идёт до любого
     // жеста, и звука браузер для неё всё равно не даст.
-    sfxAssembly();
-    whenSeated(function () {
-      finishAssembly();
-      line('all units seated · power on', 'ok');
-      powerOn();
-    });
+    assemble();
   }
 
   // ── Подсказка над границей занятости ─────────────────────────────────
@@ -366,6 +371,7 @@
   function linksLive() {
     const c = rig.classList;
     return c.contains('lid-off')
+      && !c.contains('opening')
       && !c.contains('service')
       && !c.contains('assembly')
       && !c.contains('stowing')
@@ -840,6 +846,10 @@
 
   let stowTimer;
   function toggleService() {
+    if (rig.matches('.service') && liveBoard.querySelector('.pick.pulled, .pick.unlatched')) {
+      if (rig.matches('.opening')) return;
+      if (!rig.matches('.lid-off')) return setLid(true, toggleService);
+    }
     clearTimeout(stowTimer);
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
@@ -948,6 +958,7 @@
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
+      if (!rig.matches('.lid-off:not(.archive, .assembly, .opening)')) return;
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
@@ -1394,21 +1405,43 @@
   // The cover. A visitor should not have to guess that it needs taking off:
   // on the first visit it comes off by itself. Putting it back is done by a
   // button on the board, next to the service mode switch.
-  function setLid(off) {
+  function setLid(off, after) {
     // Тишина, если крышка уже в этом положении: setLid зовут и при
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
-    if (rig.classList.contains('lid-off') !== off) sfxLid(off);
+    const changed = rig.classList.contains('lid-off') !== off;
+    if (changed && (desktopActive || first)) sfxLid(off);
     rig.classList.toggle('lid-off', off);
+    const slide = changed && off && !reduced && (desktopActive || first) &&
+      document.getElementById('lid').getAnimations().find(a => a.transitionProperty === 'translate');
+    if (slide) rig.classList.add('opening');
     const moved = state.lid !== off;
     state.lid = off; save();
     if (desktopActive) syncAccess();
     if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
+    if (slide) {
+      const clear = () => {
+        rig.classList.remove('opening');
+        syncServiceControls();
+        if (desktopActive) syncAccess();
+        if (rig.matches('.lid-off')) after?.();
+      };
+      slide.finished.then(clear, clear);
+    } else after?.();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.
   function bindLid(id, off, msg) {
-    onBoard(id, function () { setLid(off); line(msg, 'muted'); });
+    onBoard(id, function () {
+      if (rig.matches('.assembly, .opening')) return;
+      if (!off && liveBoard.getAnimations({ subtree: true }).some(a =>
+          a.transitionProperty === 'transform' && a.effect.target.closest('.pick'))) {
+        line('Wait for the component to stop moving.', 'warn');
+        return;
+      }
+      setLid(off);
+      line(msg, 'muted');
+    });
   }
   const assembleBtn = document.getElementById('assemble-btn');
   if (assembleBtn) {
@@ -1421,8 +1454,8 @@
   bindLid('lid-remove', true, 'cover removed');
   bindLid('lid-on', false, 'cover in place');
 
-  setLid(!!state.lid);
-  wait(260, function () { rig.classList.add('ready'); });
+  if (first && !reduced) rig.classList.add('ready');
+  else wait(260, function () { rig.classList.add('ready'); });
 
   if (first && !reduced) {
     // Первый заход целиком: закрытая машина, с неё сходит крышка, и узлы
@@ -1431,19 +1464,14 @@
     // разобранной — иначе смотреть на её сборку гость приходит к шапочному
     // разбору.
     armAssembly(function () {
-      if (!state.lid) wait(1500, function () { setLid(true); });
       line('chassis empty · fans and psu first', 'muted');
-      wait(3.0 * 1000, function () { line('cpu seated · dimms by channel', 'muted'); });
-      wait(5.1 * 1000, function () { line('risers in · drives last', 'muted'); });
-      whenSeated(function () {
-        finishAssembly();
-        line('all units seated · power on', 'ok');
-        powerOn();
-      });
+      wait(3000, function () { line('cpu seated · dimms by channel', 'muted'); });
+      wait(5100, function () { line('risers in · drives last', 'muted'); });
+      assemble();
     });
   } else {
-    setLid(true);
     finishAssembly();
+    setLid(true);
   }
 
   if (first && !reduced) {

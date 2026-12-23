@@ -42,6 +42,12 @@ const hideInputs = () => document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; });
 });
 await page.addInitScript(hideInputs);
+await page.addInitScript(() => {
+  document.addEventListener('animationstart', e => {
+    if (!e.animationName.startsWith('seat') || window.__uncovered) return;
+    window.__uncovered = { opacity: +getComputedStyle(document.getElementById('lid')).opacity };
+  });
+});
 
 await page.goto(url, { waitUntil: 'load' });
 await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
@@ -67,6 +73,8 @@ check('standby mode', (await rigCls()).includes('standby') || (await rigCls()).i
 await page.waitForFunction(
   () => !document.getElementById('rig').classList.contains('assembly'), null, { timeout: 20000 }
 ).catch(() => {});
+check('the lid clears before the first part moves', await page.evaluate(() => window.__uncovered?.opacity === 0),
+      JSON.stringify(await page.evaluate(() => window.__uncovered)));
 check('assembly finished', !(await rigCls()).includes('assembly'), await rigCls());
 const seated = await page.evaluate(() => {
   const vis = sel => [...document.querySelectorAll(sel)]
@@ -150,6 +158,8 @@ check('log has a line about fan', (await logText()).includes('fan'), '');
 await click('.dimm');
 await page.waitForTimeout(200);
 check('dimm pulled', (await cls('.dimm')).includes('pulled'), await cls('.dimm'));
+await click('#lid-on');
+check('the cover cannot close while a module is moving', (await rigCls()).includes('lid-off'), await rigCls());
 
 // 5. The processor — three clicks: heatsink, processor, back
 await click('.cpu-slot');
@@ -504,6 +514,8 @@ await click('#svc-switch');
 await page.waitForTimeout(150);
 const stowDur = await page.evaluate(() =>
   getComputedStyle(document.querySelector('.fan .pick-body')).transitionDuration);
+await click('#lid-on');
+check('the cover waits for a returning fan', (await rigCls()).includes('lid-off'), await rigCls());
 check('the units are stowed on the slow curve', stowDur !== clickDur && stowDur === '1.5s',
       clickDur + ' → ' + stowDur);
 await page.waitForTimeout(1800);
@@ -834,7 +846,11 @@ const acProbe = () => {
       const n = bs();
       const start = n.start.bind(n);
       n.start = function (...args) {
-        if (Number.isFinite(args[0])) window.__at.push(args[0] - c.currentTime);
+        if (n.loop && n.buffer.duration > 2) window.__rotor = n;
+        if (Number.isFinite(args[0])) window.__at.push({
+          offset: args[1], rate: n.playbackRate.value,
+          at: document.timeline.currentTime + 1000 * (args[0] - c.currentTime + c.baseLatency + (c.outputLatency || 0))
+        });
         return start(...args);
       };
       return n;
@@ -897,10 +913,26 @@ check('включённый звук поднимает контекст', acSta
 await p4.waitForFunction(
   () => !document.getElementById('rig').classList.contains('assembly'),
   null, { timeout: 25000 }).catch(() => {});
-await p4.waitForTimeout(800);
+await p4.waitForTimeout(950);
+check('enabling audio mid-assembly plays the remaining memory and drive contacts',
+      await p4.evaluate(() => [0.2, 0.66].every(offset => window.__at.some(hit => hit.offset === offset))), 'clips');
+const rotorRate = () => p4.evaluate(() => window.__rotor?.playbackRate.value);
+const accelerating = await rotorRate();
+await p4.waitForTimeout(1800);
+const fullSpeed = await rotorRate();
+check('the fan takes more than a second to reach its POST plateau',
+      accelerating > 0 && accelerating < fullSpeed * 0.82 && fullSpeed > 1.4, JSON.stringify({ accelerating, fullSpeed }));
 // Все голоса разом: тумблер, снятие и посадка узла, крышка, писк спикера и
 // целое расписание сборки. Падение внутри любого из них всплывёт в errors.
 await clickIn(p4, '#svc-switch');
+await p4.waitForFunction(() => window.lab.host().rpm < 16000, null, { timeout: 8000 });
+const settling = await p4.evaluate(() => window.lab.host().rpm);
+await clickIn(p4, '.fan');
+await p4.waitForTimeout(600);
+const recovering = await p4.evaluate(() => [window.lab.host().rpm, window.__rotor.playbackRate.value * 12100]);
+check('a missing fan interrupts the POST slowdown in both the sensor and audio',
+      recovering[0] > settling && Math.abs(recovering[0] - recovering[1]) < 500, JSON.stringify({ settling, recovering }));
+await clickIn(p4, '.fan');
 await clickIn(p4, '.unit.pick.bay');
 await p4.waitForTimeout(200);
 await clickIn(p4, '.unit.pick.bay');
@@ -919,25 +951,26 @@ await clickIn(p4, '#power');
 // нечем — этот зазор и есть разгон трения перед ударом.
 await p4.evaluate(() => { window.__at = []; });
 await clickIn(p4, '#assemble-btn');
-await p4.waitForTimeout(500);
+await p4.waitForFunction(() => window.__at.some(hit => hit.offset === 0.66), null, { timeout: 5000 });
 const beat = await p4.evaluate(() => {
-  const land = document.querySelector('.chassis').getAnimations({ subtree: true })
-    .filter(a => String(a.animationName || '').startsWith('seat'))
-    .map(a => {
-      const t = a.effect.getComputedTiming();
-      return ((t.delay || 0) + (t.activeDuration || 0)) / 1000;
-    })
-    .filter(v => isFinite(v) && v > 0);
-  return {
-    n: window.__at.length,
-    sound: window.__at.length ? Math.max(...window.__at) : null,
-    land: land.length ? Math.max(...land) : null,
+  const expected = {
+    seatFan: [0.36, 1.56, 39], seatPsu: [0.78, 2.63, 38], seatDimm: [0.76, 0.2, 13],
+    seatCpu: [0.58, 1.8, 24], heatsink: [0.58, 2.63, 38], seatRiser: [0.96, 1.56, 39], seatBay: [0.82, 1.56, 39],
   };
+  const errors = {};
+  for (const a of document.querySelector('.chassis').getAnimations({ subtree: true })) {
+    if (!a.animationName?.startsWith('seat')) continue;
+    const name = a.effect.target.matches('.heatsink') ? 'heatsink' : a.animationName;
+    const [fraction, offset, peak] = expected[name];
+    const t = a.effect.getComputedTiming();
+    const land = a.startTime + t.delay + fraction * t.activeDuration;
+    const delta = Math.min(...window.__at.filter(hit => hit.offset === offset)
+      .map(hit => Math.abs(hit.at + peak / hit.rate - land)));
+    errors[name] = Math.max(errors[name] || 0, Math.round(delta));
+  }
+  return { errors, ok: Object.keys(expected).every(key => errors[key] < 90) };
 });
-check('звук сборки попадает в посадку, а не в старт хода',
-      beat.n > 0 && beat.land !== null && Math.abs(beat.sound - beat.land) < 0.35,
-      `звуков ${beat.n}, последний ${beat.sound && beat.sound.toFixed(2)}с,` +
-      ` последняя посадка ${beat.land && beat.land.toFixed(2)}с`);
+check('each assembly strike follows first contact, not the end of rebound', beat.ok, JSON.stringify(beat.errors));
 
 await p4.waitForTimeout(2000);
 check('голоса строятся без ошибок', errors.length === errBefore,

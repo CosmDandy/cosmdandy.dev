@@ -6,11 +6,12 @@
   try { enabled = localStorage.getItem('sound') === 'on'; } catch {}
   let ac, bus, bank, loading;
   const cues = {
-    button: [0, 0.16], tabA: [0.2, 0.09], tabB: [0.33, 0.09],
-    release: [0.46, 0.16], latch: [0.66, 0.26], guide: [0.96, 0.55],
-    socket: [1.56, 0.19], lever: [1.8, 0.22], rail: [2.07, 0.51],
-    stop: [2.63, 0.36], panel: [3.04, 0.38], rattle: [3.47, 0.31],
-    withdraw: [3.82, 0.53]
+    button: [0, 0.16, .017], tabA: [0.2, 0.09, .013], tabB: [0.33, 0.09, .016],
+    release: [0.46, 0.16, .012], latch: [0.66, 0.26, .036], guide: [0.96, 0.55],
+    socket: [1.56, 0.19, .039], lever: [1.8, 0.22, .024], rail: [2.07, 0.51],
+    stop: [2.63, 0.36, .038], panel: [3.04, 0.38, .048], rattle: [3.47, 0.31, .033],
+    withdraw: [3.82, 0.53], relay: [7.08, 0.14, .01], clip: [7.26, 0.13, .01],
+    touch: [7.43, 0.19, .018]
   };
   const sound = window.rigSound = {
     get output() { return enabled && !document.hidden && ac?.state === 'running' ? bus : null; },
@@ -35,14 +36,15 @@
       });
       return;
     }
-    const [offset, duration] = cues[name];
+    const [offset, duration, attack = 0] = cues[name];
     const src = ac.createBufferSource();
     src.buffer = bank;
     src.playbackRate.value = speed * (.98 + Math.random() * .04);
     const gain = ac.createGain();
     gain.gain.value = volume;
     src.connect(gain).connect(output);
-    src.start(when, offset, duration);
+    const latency = (ac.baseLatency || 0) + (ac.outputLatency || 0);
+    src.start(Math.max(ac.currentTime, when - latency - attack / src.playbackRate.value), offset, duration);
   }
   function beep(when, volume = 1) {
     if (!sound.output) return;
@@ -131,8 +133,9 @@
     const t = ac.currentTime;
     if (e.type === 'cable' && e.kind !== 'dirt') cue(e.connected ? 'socket' : 'release', t, .46);
     if (e.type === 'replace') cue('lever', t, .46);
+    if (e.type === 'power' && e.on) cue('relay', t + .092, .36, .89);
     if (wide.matches) return;
-    if (e.type === 'power') cue('button', t, .65);
+    if (e.type === 'power') cue('button', t, .56);
     if (e.type === 'post') {
       try { if (JSON.parse(localStorage.getItem('rig-nv'))?.quietBoot === 'Enabled') return; } catch {}
       beep(t + .18);
@@ -143,10 +146,16 @@
       cue('tabA', t, .65);
       cue('tabB', t + .048, .6);
     } else if (e.kind === 'psu' || e.kind === 'disk') {
-      if (e.out) cue('release', t, .54);
-      cue(e.kind === 'psu' ? 'rail' : e.out ? 'withdraw' : 'guide', t, .26);
-      if (!e.out) cue(e.kind === 'psu' ? 'stop' : 'latch', t + .32, .5);
-    } else cue(e.out ? 'release' : 'socket', t, .48);
+      const psu = e.kind === 'psu';
+      if (e.out) cue(psu ? 'lever' : 'release', t, .52);
+      cue(psu ? 'rail' : e.out ? 'withdraw' : 'guide', t + (e.out ? .1 : 0), .19, 1.2);
+      if (!e.out) cue(psu ? 'stop' : 'latch', t + .45, .5);
+    } else if (e.kind === 'fan') {
+      cue(e.out ? 'clip' : 'socket', t, .4);
+      cue(e.out ? 'socket' : 'clip', t + .13, e.out ? .25 : .42, 1.15);
+    } else if (e.kind === 'cpu') cue('lever', t, .22, 1.15);
+    else if (e.kind === 'sink') cue(e.out ? 'touch' : 'stop', t, .28);
+    else cue(e.out ? 'release' : 'socket', t, .48);
   }
   for (const name of ['power', 'post', 'cable', 'replace', 'part']) window.lab.on(name, feedback);
 })();

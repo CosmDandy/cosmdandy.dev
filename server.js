@@ -130,19 +130,18 @@
       play(opening ? 'panel' : 'rattle', 0, 0.55);
       if (!opening) play('lever', 0.06, 0.45, 1.1);
     } else if (opening) {
-      play('panel', 0, 0.63);
-      play('rail', 0.52, 0.18, 0.92);
-      play('rattle', 1.04, 0.22, 1.15);
+      play('panel', 0, 0.46);
+      play('rail', rig.matches('.assembly') ? 0.1 : 0.38, 0.18, 1.15);
+      play('touch', rig.matches('.assembly') ? 0.38 : 0.68, 0.23, 1.08);
     } else {
-      play('rail', 0.65, 0.2, 0.8);
-      play('rattle', 1.36, 0.4);
-      play('lever', 1.49, 0.45, 1.1);
+      play('rail', 0.99, 0.18, 0.93);
+      play('rattle', 1.54, 0.34);
+      play('lever', 2.1, 0.45, 1.1);
     }
   }
 
   const VOICE = {
     click: function (t, v) { cue('button', t, 0.72 * v); },
-    chk: function (t, v) { cue('lever', t, 0.53 * v); },
     // Тот самый POST-beep: один короткий писк, когда машина пошла. Тихая
     // загрузка его глушит — за тем её в BIOS и включают.
     beep: function (t, v) {
@@ -193,14 +192,22 @@
   // Перелёт после неё есть у всех этих кривых, и он не ошибка, а отдача: узел
   // дошёл, стукнул и осел. Стучит он в первой точке, а не в последней.
   function arrival(ease) {
+    const glide = /^cubic-bezier\(([\d.]+), 1, ([\d.]+), 1\)$/.exec(ease);
+    if (glide) {
+      const u = Math.cbrt(0.02), t = 1 - u;
+      return 3 * u * t * (u * Number(glide[1]) + t * Number(glide[2])) + t ** 3;
+    }
     const m = /^linear\((.*)\)$/.exec(ease || '');
     if (!m) return 1;   // cubic-bezier и прочие подходят к единице только в конце
     const stops = commas(m[1]);
+    let last = 0, from = 0;
     for (let i = 0; i < stops.length; i++) {
       const part = stops[i].split(/\s+/);
       const v = parseFloat(part[0]);
       const at = part.length > 1 ? parseFloat(part[1]) / 100 : (i ? 1 : 0);
-      if (isFinite(v) && isFinite(at) && v >= 1) return at;
+      if (v >= 1) return from + (at - from) * (1 - last) / (v - last);
+      last = v;
+      from = at;
     }
     return 1;
   }
@@ -233,6 +240,7 @@
     let dur = 0;
     let seat = 0;
     el.getAnimations({ subtree: true }).forEach(function (a) {
+      if (a.transitionProperty !== 'transform') return;
       const t = a.effect && a.effect.getComputedTiming();
       if (!t) return;
       const delay = (t.delay || 0) / 1000;
@@ -255,28 +263,54 @@
     if (!live()) return;
     const play = movement(el);
     const out = dir === 'out';
-    if (dir === 'release') return play('release', 0, 0.63);
-    if (dir === 'latch') return play('latch', reduced ? 0 : 0.085, 0.76);
+    if (dir === 'release') {
+      play('release', 0, 0.49);
+      return play('clip', reduced ? 0 : 0.13, 0.35, 0.93);
+    }
+    if (dir === 'latch') return play('latch', reduced ? 0 : 0.13, 0.76);
+    if (el.matches('.cpu-slot')) {
+      if (dir === 'open') return play('lever', 0, 0.22, 1.16);
+      if (out) return play('touch', 0, 0.31, 0.85);
+      const seat = reduced ? 0 : travel(el);
+      play('lever', seat * 0.82, 0.21, 1.1);
+      return play('stop', seat, 0.33, 1.14);
+    }
     if (el.matches('.dimm')) {
       const snap = out ? 0.17 : travel(el.querySelector('.latch-r'));
       return memoryClips(play, reduced ? 0 : snap, out ? 1.04 : 0.94);
     }
     const seat = out || reduced ? 0 : travel(el);
     if (el.matches('.psu')) {
-      if (out) play('lever', 0, 0.68, 0.88);
-      play('rail', out ? 0.075 : 0, 0.24, out ? 1.14 : 0.93);
-      if (!out) {
-        play('stop', seat, 0.6);
-        play('lever', seat + 0.054, 0.43, 0.96);
+      if (out) {
+        play('lever', 0, 0.62, 0.88);
+        if (!reduced) play('rail', 0.095, 0.23, 1.2);
+      } else {
+        if (seat > 0.55) {
+          play('rail', 0, 0.18, 1.26);
+          play('touch', seat * 0.74, 0.24, 0.85);
+        }
+        play('stop', seat, 0.54);
+        play('lever', seat + 0.055, 0.42, 0.96);
       }
     } else if (el.matches('.bay, .blank')) {
       const loaded = el.matches('.bay');
       if (out) {
-        if (loaded) play('socket', 0, 0.23, 1.13);
-        play('withdraw', reduced ? 0 : 0.36, loaded ? 0.35 : 0.24);
+        if (loaded) play('socket', 0, 0.28, 1.11);
+        if (!reduced) play('withdraw', 0.37, loaded ? 0.25 : 0.18, 1.08);
       } else {
-        play('guide', 0, loaded ? 0.35 : 0.24, 0.92);
-        if (loaded) play('socket', seat, 0.5);
+        if (seat > 0.6) {
+          play('guide', 0, loaded ? 0.23 : 0.17, 1.07);
+          play('touch', seat - 0.16, 0.18, 1.18);
+        }
+        play(loaded ? 'socket' : 'clip', seat, loaded ? 0.46 : 0.32);
+      }
+    } else if (el.matches('.fan')) {
+      if (out) {
+        play('clip', 0, 0.49, 1.13);
+        play('socket', reduced ? 0 : 0.22, 0.29, 1.23);
+      } else {
+        play('socket', seat, 0.39, 1.1);
+        play('clip', seat + 0.037, 0.43);
       }
     } else if (out) {
       play('release', 0, 0.6, 0.9);
@@ -303,7 +337,7 @@
   // фон, а не событие: он звучит всё время, пока курсор на машине, и ошибка в
   // громкости здесь утомляет сильнее, чем где-либо ещё.
   const HUM_LEVEL = 0.65;
-  const HUM_OUT = 0.32;
+  const HUM_OUT = 0.42;
 
   // Сколько сейчас оборотов — спрашиваем у самой крыльчатки, а не у паспорта.
   // Период вращения задан на схеме и меняется от двух вещей: профиля питания в
@@ -317,10 +351,10 @@
     const spec = HW.fan;
     if (!fanPowered || !count) return 0;
     if (blastTimer || count < fanModules.length) return spec.rpm_max;
-    if (!liveBoard.isConnected) return fanRpmNow(undefined, fanTargetRpm());
+    if (!liveBoard.isConnected) return thermalRpm(fanTargetRpm());
     const blade = liveBoard.querySelector('.fan:not(.pulled) .fan-blades');
     const d = parseFloat(getComputedStyle(blade).animationDuration);
-    return d > 0 ? Math.min(spec.rpm_max, spec.rpm_nom * SPIN_NOM / d * fanRate) : fanRpmNow();
+    return thermalRpm(d > 0 ? Math.min(spec.rpm_max, spec.rpm_nom * SPIN_NOM / d) : fanBaseRpm());
   }
 
   function fanNodes() {
@@ -381,7 +415,7 @@
     const tones = [];
     if (bpf > 0 && bpf < 8000) {
       [-0.014, -0.005, 0.006, 0.015].forEach(function (detune, i) {
-        [[1, 0.004], [2, 0.0016]].forEach(function (h) {
+        [[1, 0.004], [2, 0.001]].forEach(function (h) {
           const o = ac.createOscillator();
           o.type = 'sine';
           o.frequency.value = bpf * 0.1 * h[0] * (1 + detune);
@@ -414,18 +448,15 @@
     return { gain: g, src, tones, coil, motor, cover, low, air, tilt };
   }
 
-  function fanRamp(p, target, seconds, pitch) {
+  function fanRamp(p, target, seconds, pitch, from = p.value) {
     const t = ac.currentTime;
-    const from = p.value;
     p.cancelScheduledValues(t);
     p.setValueAtTime(from, t);
     if (pitch) p.exponentialRampToValueAtTime(target, t + seconds);
     else p.linearRampToValueAtTime(target, t + seconds);
   }
 
-  function humTune(started, count) {
-    if (count === undefined) return humSoon();
-    const rpm = fanRpm(count);
+  function humTune(rpm, count) {
     const speed = rpm / HW.fan.rpm_max;
     const bpf = Math.max(65, rpm * HW.fan.blades / 60);
     const nominal = HW.fan.rpm_nom * HW.fan.blades / 60;
@@ -444,19 +475,23 @@
       fanRamp(mix.gain, 0.31, 0.32);
     }
     const changed = rpm !== fan.rpm;
+    const start = changed && fanMotion && rpm && !fan.rpm ? fanRpmNow() : 0;
     if (changed) {
-      let seconds = started ? 0.85 : 1.6;
-      if (!rpm) seconds = count ? 2.2 : 0.15;
-      if (fan.rpm == null && !started) seconds = 0.02;
+      let seconds = fan.rpm == null ? 0.02 : 1.6;
+      if (fanMotion) seconds = Math.max(0.02, fanMotion.seconds - (performance.now() - fanMotion.at) / 1000);
+      if (!count) seconds = 0.15;
       fan.tunedAt = ac.currentTime + seconds;
-      fan.tones.forEach(function (v) { fanRamp(v.osc.frequency, bpf * v.mul, seconds, true); });
+      fan.tones.forEach(function (v) {
+        fanRamp(v.osc.frequency, bpf * v.mul, seconds, true, start ? start * HW.fan.blades / 60 * v.mul : undefined);
+      });
       fanRamp(fan.air.frequency, 160 + 540 * speed, seconds);
       fanRamp(fan.tilt.frequency, 600 + 1450 * speed, seconds);
       fanRamp(fan.motor.gain, Math.pow(speed, 1.25), seconds);
       fan.rpm = rpm;
     }
     if (fan.loop && (changed || joining)) {
-      fanRamp(fan.loop.playbackRate, bpf / nominal, Math.max(0.01, fan.tunedAt - ac.currentTime), true);
+      fanRamp(fan.loop.playbackRate, bpf / nominal, Math.max(0.01, fan.tunedAt - ac.currentTime), true,
+              start ? start / HW.fan.rpm_nom : undefined);
     }
     const whine = rpm > 0 && rig.classList.contains('nv-cst-off') && !rig.classList.contains('nv-eff');
     if (whine !== fan.whine) {
@@ -481,19 +516,28 @@
     const powered = rig.matches('.on:not(.blackout)');
     const started = powered && fanPowered === false;
     if (powered !== fanPowered) {
+      const stopped = !powered && fanPowered === true;
+      const previous = fanRpmNow();
       fanPowered = powered;
       window.clearTimeout(blastTimer);
       blastTimer = started ? window.setTimeout(function () {
         blastTimer = null;
+        moveFans(HW.fan.rpm_max, thermalRpm(fanBaseRpm()), 2.2);
         humCheck();
-      }, 4000) : null;
+      }, 5400) : null;
+      if (started) moveFans(fanMotion ? previous : HW.fan.rpm_max * 0.1, HW.fan.rpm_max, 2.3);
+      if (stopped) moveFans(previous, 65 * 60 / HW.fan.blades, 2.55);
     }
+    if (powered && fanMotion && !blastTimer && fanMotion.base !== fanBaseRpm()) {
+      moveFans(fanRpmNow(), thermalRpm(fanBaseRpm()), 1.6);
+    }
+    if (blastTimer && !fanMotion && !reduced) updateFanSpeed(nv, true);
     if (!live() || !HW.fan || !fanModules.length) return;
     if (!fan && !powered) return;
     fanBuffers();
     if (!fan) fan = fanNodes();
     const count = liveBoard.querySelectorAll('.fan:not(.pulled)').length;
-    humTune(started, count);
+    humTune(fanRpm(count), count);
     const near = rig.matches('.zoom') && liveBoard.querySelector('.fan:not(.pulled):hover');
     const open = rig.matches('.lid-off');
     const shelf = (open ? -0.5 : -6) + (near ? 1.5 : 0);
@@ -515,7 +559,7 @@
   function humSoon() {
     if (humPending) return;
     humPending = true;
-    window.requestAnimationFrame(function () { humPending = false; humCheck(); });
+    window.requestAnimationFrame(function () { humPending = false; humCheck(); sfxAssembly(); });
   }
 
   function dropFan() {
@@ -547,33 +591,59 @@
   // Сроки не переписываются сюда числами: у каждой анимации спрашиваются её
   // собственные задержка и длительность. Узлы, садящиеся в один момент,
   // сливаются в один удар погромче — иначе это слышно как треск, а не сборка.
+  let assemblyMix;
   function sfxAssembly() {
-    if (!live() || !chassis.getAnimations) return;
-    const session = bus;
-    window.requestAnimationFrame(function () {
-      if (!live() || session !== bus) return;
-      const clip = { seatPsu: 'stop', seatBay: 'latch', seatFan: 'release', seatCpu: 'lever' };
-      const at = new Map();
-      for (const a of seatAnimations()) {
-        const timing = a.effect.getComputedTiming();
-        const time = (timing.delay + timing.activeDuration) / 1000;
-        if (!isFinite(time)) continue;
-        const key = Math.round(time * 20) / 20;
-        const group = at.get(key) || { name: a.animationName, count: 0 };
-        group.count++;
-        at.set(key, group);
-      }
-      const t0 = ac.currentTime + 0.02;
-      at.forEach(function ({ name, count }, land) {
-        const t = t0 + land;
-        const gain = Math.min(0.8, 0.55 + count * 0.06);
-        if (name === 'seatDimm') {
-          memoryClips((clip, delay, v, rate) => cue(clip, t + delay, gain * v, rate), 0, 0.94);
-        } else {
-          cue(clip[name] || 'socket', t, 0.66 * gain);
-        }
-      });
-    });
+    if (!rig.matches('.assembly.lid-off:not(.opening, .dormant)') || !live() || !sound.bank) {
+      if (assemblyMix) assemblyMix.disconnect();
+      assemblyMix = null;
+      return;
+    }
+    if (assemblyMix || !chassis.getAnimations) return;
+    const seats = seatAnimations();
+    if (seats.some(a => a.pending)) {
+      humSoon();
+      return;
+    }
+    const at = new Map();
+    for (const a of seats) {
+      const effect = a.effect;
+      const { delay, activeDuration } = effect.getComputedTiming();
+      const frames = effect.getKeyframes().filter(k => k.transform);
+      const last = frames.at(-2);
+      const contact = last.computedOffset + (1 - last.computedOffset) * arrival(last.easing);
+      const time = (delay + activeDuration * contact - a.currentTime) / 1000;
+      if (!Number.isFinite(time) || time < -0.035) continue;
+      const name = effect.target.matches('.heatsink') ? 'heatsink' : a.animationName;
+      const key = name + ':' + Math.round(time * 40);
+      const group = at.get(key) || { name, time, count: 0 };
+      group.count++;
+      at.set(key, group);
+    }
+    if (!at.size) return;
+    assemblyMix = ac.createGain();
+    assemblyMix.connect(bus);
+    const t0 = ac.currentTime;
+    for (const { name, time, count } of at.values()) {
+      const gain = Math.min(0.94, 0.72 + count * 0.07);
+      const play = (clip, delay, v, rate) => {
+        if (time + delay >= -0.035) sound.cue(clip, t0 + time + delay, gain * v, rate, assemblyMix);
+      };
+      if (name === 'seatDimm') memoryClips(play, 0, 0.94);
+      else if (name === 'seatFan') {
+        play('socket', 0, 0.34, 1.1);
+        play('clip', 0.035, 0.38);
+      } else if (name === 'seatPsu') {
+        play('rail', -0.74, 0.12, 1.3);
+        play('stop', 0, 0.52);
+        play('lever', 0.052, 0.34);
+      } else if (name === 'seatBay') {
+        play('guide', -0.96, 0.12, 1.1);
+        play('socket', 0, 0.33);
+        play('latch', 0.042, 0.61);
+      } else if (name === 'seatCpu') play('lever', 0, 0.23, 1.15);
+      else if (name === 'heatsink') play('stop', 0, 0.36, 1.14);
+      else play('socket', 0, 0.48);
+    }
   }
 
   sound.changed = function () {
@@ -581,6 +651,7 @@
       dropFan();
       humDuck = null;
       bus = null;
+      sfxAssembly();
     } else humSoon();
   };
   humSoon();
@@ -604,6 +675,7 @@
 
   function finishAssembly() {
     rig.classList.remove('assembly');
+    if (desktopActive) syncAccess();
   }
 
   // Конец сборки узнаём у самих анимаций, а не по часам. Таймер идёт по
@@ -667,6 +739,15 @@
   }
 
   /** Reassemble the machine: pull the units and seat them again on schedule. */
+  function assemble() {
+    if (!rig.classList.contains('lid-off')) setLid(true);
+    whenSeated(function () {
+      finishAssembly();
+      line('all units seated · power on', 'ok');
+      powerOn();
+    });
+  }
+
   function reassemble() {
     if (rig.classList.contains('assembly')) return;
     // Собирают машину обесточенной: на живой ни планку не воткнёшь, ни
@@ -687,12 +768,7 @@
     rig.classList.add('assembly');
     // Только здесь, а не в первой сборке при загрузке: та идёт до любого
     // жеста, и звука браузер для неё всё равно не даст.
-    sfxAssembly();
-    whenSeated(function () {
-      finishAssembly();
-      line('all units seated · power on', 'ok');
-      powerOn();
-    });
+    assemble();
   }
 
   // ── Подсказка над границей занятости ─────────────────────────────────
@@ -899,6 +975,7 @@
   function linksLive() {
     const c = rig.classList;
     return c.contains('lid-off')
+      && !c.contains('opening')
       && !c.contains('service')
       && !c.contains('assembly')
       && !c.contains('stowing')
@@ -1699,6 +1776,10 @@
 
   let stowTimer;
   function toggleService() {
+    if (rig.matches('.service') && liveBoard.querySelector('.pick.pulled, .pick.unlatched')) {
+      if (rig.matches('.opening')) return;
+      if (!rig.matches('.lid-off')) return setLid(true, toggleService);
+    }
     clearTimeout(stowTimer);
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
@@ -1746,11 +1827,11 @@
   onBoard('svc-switch', toggleService);
 
   const serviceControls = liveBoard.querySelectorAll('.service-control');
-  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly)') && !screenOpen();
+  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly, .opening)') && !screenOpen();
   const serviceSwitch = id => liveBoard.querySelector('#' + id).getAttribute('aria-pressed') === 'true';
 
   function syncServiceControls() {
-    const enabled = rig.matches('.service.lid-off');
+    const enabled = rig.matches('.service.lid-off:not(.opening)');
     for (const control of serviceControls) {
       if (!control.classList.contains('boot-row')) control.tabIndex = enabled ? 0 : -1;
     }
@@ -1926,7 +2007,23 @@
     name: function (el) { return 'fan ' + (Number(el.dataset.fan) + 1); },
   });
 
-  let fanRate = 1;
+  let fanRate = 1, fanMotion, fanTick;
+
+  function moveFans(from, to, seconds) {
+    clearTimeout(fanTick);
+    fanMotion = { at: performance.now(), from, to, seconds, base: fanBaseRpm() };
+    rig.classList.toggle('coasting', !fanPowered);
+    rig.classList.toggle('spooling', !!blastTimer);
+    function step() {
+      const left = fanMotion.at + seconds * 1000 - performance.now();
+      if (left <= 0) {
+        fanMotion = null;
+        rig.classList.remove('coasting', 'spooling');
+      } else fanTick = setTimeout(step, reduced ? Math.ceil(left) : Math.min(100, Math.ceil(left)));
+      if (!reduced) updateFanSpeed(nv, true);
+    }
+    step();
+  }
   function tuneBlade(blade) {
     for (const animation of blade.getAnimations()) {
       if (animation.animationName === 'spin') animation.updatePlaybackRate(fanRate);
@@ -1937,13 +2034,13 @@
     if (fanRate !== 1 && e.animationName === 'spin' && e.target.matches('.fan .fan-blades')) tuneBlade(e.target);
   });
 
-  function updateFanSpeed(nv) {
+  function updateFanSpeed(nv, moving = false) {
     const base = fanBaseRpm(nv);
     const rate = fanRpmNow(nv, base) / base;
     if (fanRate === rate) return;
     fanRate = rate;
-    if (!chassis.classList.contains('idle') || rate === 1) chassis.querySelectorAll('.fan .fan-blades').forEach(tuneBlade);
-    humTune(false);
+    if (!chassis.classList.contains('idle') || !fanMotion) chassis.querySelectorAll('.fan .fan-blades').forEach(tuneBlade);
+    if (!moving) humSoon();
   }
   PICKS.push({
     test: function (el) { return el.dataset.dimm !== undefined; },
@@ -2021,7 +2118,7 @@
         // Рамку сокета держит рычаг, и это единственное движение здесь, у
         // которого есть щелчок: радиатор снимают винтами, процессор просто
         // вынимают из рамки, а рычаг срывается с зацепа.
-        sfx('chk');
+        sfxMove(el, 'open');
         line('removed: процессор CPU' + n + ' · ' + HW.cpu.socket + ' socket open', 'warn');
       } else {
         el.classList.remove('pulled', 'opened');
@@ -2075,6 +2172,7 @@
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
+      if (!rig.matches('.lid-off:not(.archive, .assembly, .opening)')) return;
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
@@ -3352,8 +3450,16 @@
     if (counts('.fan.pulled')) return HW.fan.rpm_max;
     return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
   }
-  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+  function thermalRpm(base) {
     return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    if (fanMotion) {
+      const { at, seconds, from, to } = fanMotion;
+      const fraction = Math.min(1, (performance.now() - at) / (seconds * 1000));
+      return Math.round(from * (to / from) ** fraction);
+    }
+    return blastTimer ? HW.fan.rpm_max : thermalRpm(base);
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
@@ -6641,21 +6747,43 @@
   // The cover. A visitor should not have to guess that it needs taking off:
   // on the first visit it comes off by itself. Putting it back is done by a
   // button on the board, next to the service mode switch.
-  function setLid(off) {
+  function setLid(off, after) {
     // Тишина, если крышка уже в этом положении: setLid зовут и при
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
-    if (rig.classList.contains('lid-off') !== off) sfxLid(off);
+    const changed = rig.classList.contains('lid-off') !== off;
+    if (changed && (desktopActive || first)) sfxLid(off);
     rig.classList.toggle('lid-off', off);
+    const slide = changed && off && !reduced && (desktopActive || first) &&
+      document.getElementById('lid').getAnimations().find(a => a.transitionProperty === 'translate');
+    if (slide) rig.classList.add('opening');
     const moved = state.lid !== off;
     state.lid = off; save();
     if (desktopActive) syncAccess();
     if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
+    if (slide) {
+      const clear = () => {
+        rig.classList.remove('opening');
+        syncServiceControls();
+        if (desktopActive) syncAccess();
+        if (rig.matches('.lid-off')) after?.();
+      };
+      slide.finished.then(clear, clear);
+    } else after?.();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.
   function bindLid(id, off, msg) {
-    onBoard(id, function () { setLid(off); line(msg, 'muted'); });
+    onBoard(id, function () {
+      if (rig.matches('.assembly, .opening')) return;
+      if (!off && liveBoard.getAnimations({ subtree: true }).some(a =>
+          a.transitionProperty === 'transform' && a.effect.target.closest('.pick'))) {
+        line('Wait for the component to stop moving.', 'warn');
+        return;
+      }
+      setLid(off);
+      line(msg, 'muted');
+    });
   }
   const assembleBtn = document.getElementById('assemble-btn');
   if (assembleBtn) {
@@ -6668,8 +6796,8 @@
   bindLid('lid-remove', true, 'cover removed');
   bindLid('lid-on', false, 'cover in place');
 
-  setLid(!!state.lid);
-  wait(260, function () { rig.classList.add('ready'); });
+  if (first && !reduced) rig.classList.add('ready');
+  else wait(260, function () { rig.classList.add('ready'); });
 
   if (first && !reduced) {
     // Первый заход целиком: закрытая машина, с неё сходит крышка, и узлы
@@ -6678,19 +6806,14 @@
     // разобранной — иначе смотреть на её сборку гость приходит к шапочному
     // разбору.
     armAssembly(function () {
-      if (!state.lid) wait(1500, function () { setLid(true); });
       line('chassis empty · fans and psu first', 'muted');
-      wait(3.0 * 1000, function () { line('cpu seated · dimms by channel', 'muted'); });
-      wait(5.1 * 1000, function () { line('risers in · drives last', 'muted'); });
-      whenSeated(function () {
-        finishAssembly();
-        line('all units seated · power on', 'ok');
-        powerOn();
-      });
+      wait(3000, function () { line('cpu seated · dimms by channel', 'muted'); });
+      wait(5100, function () { line('risers in · drives last', 'muted'); });
+      assemble();
     });
   } else {
-    setLid(true);
     finishAssembly();
+    setLid(true);
   }
 
   if (first && !reduced) {

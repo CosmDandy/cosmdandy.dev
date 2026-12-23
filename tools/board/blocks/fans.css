@@ -19,7 +19,11 @@
     animation-play-state: paused;
   }
   .fan-blades.aux { animation-duration: var(--spin-aux); }
-  .rig.on .fan-blades { animation-play-state: running; }
+  .rig.on .fan-blades, .rig.coasting .fan:not(.pulled) .fan-blades { animation-play-state: running; }
+  .rig.coasting .fan .rotor-blur, .rig.coasting .fan .rotor-vane,
+  .rig.spooling .fan:not(.pulled) .rotor-blur, .rig.spooling .fan:not(.pulled) .rotor-vane {
+    transition-duration: 1.9s;
+  }
 
   /* Blades or blur. Past a few thousand rpm an impeller is a translucent disc
      and nothing else — a blade crosses any given point faster than the eye

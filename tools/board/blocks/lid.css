@@ -64,6 +64,16 @@
      ловить не должна: кнопки на ней не видно, а перехватить щелчок по тому,
      что оказалось под ней справа, невидимая кнопка вполне может. */
   .rig.lid-off .lid-btn-svg { pointer-events: none; }
+  .rig.assembly:not(.lid-off) #board *, .rig.assembly.opening #board * {
+    animation-play-state: paused !important;
+  }
+  .rig.assembly.lid-off .lid {
+    transition: translate 0.72s cubic-bezier(0.42, 0, 0.3, 1), scale 0.25s ease 0.08s,
+                opacity 0.36s ease 0.3s;
+  }
+  .rig.assembly.lid-off .baffle { transition: transform 0.4s ease 0.45s, opacity 0.3s ease 0.45s; }
+  .rig:not(.ready):not(.assembly) :is(.lid, .baffle) { transition: none; }
+  .rig:not(.lid-off) .pick, .rig.opening .pick { pointer-events: none; }
 
   /* Бирки со ссылками живут по крышке: под закрытым листом их не видно, и
      ткнуть в них нельзя — на живой машине надписи на плате читают, только
@@ -105,6 +115,6 @@
 
   .id-btn, .lid-on-btn { cursor: pointer; }
   .lid-on-btn { display: none; }
-  .rig.lid-off .lid-on-btn { display: block; }
+  .rig.lid-off:not(.opening, .assembly) .lid-on-btn { display: block; }
   .lid-on-btn:hover rect:nth-of-type(2) { stroke: var(--cyan); fill: #1c2a31; }
   .id-btn:hover circle:first-child { stroke: rgba(181,137,0,0.6); }

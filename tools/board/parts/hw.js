@@ -100,8 +100,16 @@
     if (counts('.fan.pulled')) return HW.fan.rpm_max;
     return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
   }
-  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+  function thermalRpm(base) {
     return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    if (fanMotion) {
+      const { at, seconds, from, to } = fanMotion;
+      const fraction = Math.min(1, (performance.now() - at) / (seconds * 1000));
+      return Math.round(from * (to / from) ** fraction);
+    }
+    return blastTimer ? HW.fan.rpm_max : thermalRpm(base);
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
