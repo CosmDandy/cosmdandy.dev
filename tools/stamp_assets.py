@@ -42,11 +42,11 @@ HERE = Path(__file__).resolve().parent.parent
 # стоят в разметке, и такими же ищутся на диске рядом со страницей.
 ARTWORK = "assets/rig.txt"
 ASSETS = ("style.css", "server.css", "server.js", ARTWORK, "assets/field.js", "assets/pocket.js",
-          "assets/pocket-service.css",
+          "assets/pocket-service.css", "assets/chassis.js",
           "assets/network.css",
           "assets/journal.css",
           "assets/achievements.css",
-          "assets/lab.js",
+          "assets/lab.js", "assets/sound.js", "assets/mechanics.mp3",
           "assets/hardware.js",
           "assets/network.js",
           "assets/storage.js",

@@ -114,14 +114,13 @@
   const duration = 8000;
   toast.style.setProperty('--badge-duration', duration + 'ms');
   async function jingle(badge) {
-    if (document.hidden) return;
-    const ac = window.rigAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (ac.state !== 'running') await ac.resume();
-    if (pending[0] !== badge || document.hidden) return;
+    const output = window.rigSound.output;
+    if (!output) return;
+    const ac = output.context;
     const notes = badge.complete
       ? [523, 659, 784, 1047, 988, 784, 1175, 1319, 1568]
       : [523, 659, 784, 1047];
-    const start = ac.currentTime + (badge.id === 'cycle' && wide.matches ? .5 : .08);
+    const start = ac.currentTime + (badge.id === 'cycle' ? .5 : .08);
     notes.forEach((hz, i) => {
       const at = start + i * .105;
       const end = at + (i === notes.length - 1 ? .32 : .095);
@@ -133,7 +132,7 @@
       env.gain.linearRampToValueAtTime(.026, at + .004);
       env.gain.linearRampToValueAtTime(.018, at + .035);
       env.gain.exponentialRampToValueAtTime(.0001, end);
-      osc.connect(env).connect(ac.destination);
+      osc.connect(env).connect(output);
       osc.start(at);
       osc.stop(end);
     });
@@ -294,14 +293,17 @@
     if (dialog.open) e.stopPropagation();
   }, true);
 
-  const src = document.currentScript.dataset.pocket;
+  const { chassis, pocket } = document.currentScript.dataset;
   const wide = matchMedia('(min-width: 821px)');
   function start() {
     if (wide.matches) return;
     wide.removeEventListener('change', start);
-    const script = document.createElement('script');
-    script.src = src;
-    document.head.append(script);
+    for (const src of [chassis, pocket]) {
+      const script = document.createElement('script');
+      script.async = false;
+      script.src = src;
+      document.head.append(script);
+    }
   }
   wide.addEventListener('change', start);
   start();

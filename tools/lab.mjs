@@ -10,6 +10,7 @@ export async function testLab(browser, url, width) {
   const button = (parent, name) => page.locator(parent).getByRole('button', { name, exact: true }).click();
   const rear = name => button('#rear', name);
   const part = name => button('#pocket-tools', name);
+  const component = name => page.selectOption('#component', name);
   const close = () => page.keyboard.press('Escape');
   const command = async cmd => {
     if (mobile && !await page.locator('#pocket-command').isVisible()) await click('#pocket-terminal');
@@ -37,7 +38,8 @@ export async function testLab(browser, url, width) {
     assert.equal(await page.locator('#lab, #lab-launch, #dock-lab').count(), 0);
     if (mobile) {
       await click('#turn');
-      await button('#pocket-rear', 'sfp0');
+      await click('#pocket-rear');
+      await click('#rear [data-port=sfp0]');
     } else {
       await click('#rig.ready.on #svc-switch');
       await click('#terminal-min');
@@ -90,7 +92,7 @@ export async function testLab(browser, url, width) {
     const handle = '[data-unit="hdd0"] .bay-handle';
     if (mobile) {
       await click('#inspect');
-      await part('NVMe');
+      await component('NVMe');
       await part(/^Remove bay 0/);
       await part('Fit replacement SSD · bay 0');
       await part(/^Insert bay 0/);
@@ -109,7 +111,7 @@ export async function testLab(browser, url, width) {
     assert.equal(await page.evaluate(() => lab.raid.state()), 'clean');
     if (mobile) {
       await click('#inspect');
-      await part('Memory');
+      await component('Memory');
       await part('Remove DIMM L0');
     } else {
       const dimm = '[data-dimm="L0"]';
@@ -151,10 +153,11 @@ export async function testLab(browser, url, width) {
       await page.reload();
       await page.waitForFunction(() => window.lab?.host());
       assert(await page.evaluate(() => lab.hung()));
+      await click('#pocket-open');
       await setup('UEFI', 'Enabled');
       assert(await page.evaluate(() => lab.host().running && lab.read('cases', []).includes('boot')));
       await click('#inspect');
-      await part('NVMe');
+      await component('NVMe');
       await part(/^Remove bay 0/);
       await part(/^Remove bay 1/);
       await part('Fit replacement SSD · bay 1');

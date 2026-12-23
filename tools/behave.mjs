@@ -815,16 +815,27 @@ const acProbe = () => {
   // Когда звук запланирован — в секундах от «сейчас». По этому списку
   // проверяется, что сборка звучит в момент посадки, а не старта хода.
   window.__at = [];
+  window.__tones = [];
   window.AudioContext = function () {
     const c = new Real();
     window.__acs.push(c);
+    const osc = c.createOscillator.bind(c);
+    c.createOscillator = function () {
+      const n = osc();
+      const start = n.start.bind(n);
+      n.start = function (...args) {
+        window.__tones.push([n.frequency.value, args[0]]);
+        return start(...args);
+      };
+      return n;
+    };
     const bs = c.createBufferSource.bind(c);
     c.createBufferSource = function () {
       const n = bs();
       const start = n.start.bind(n);
-      n.start = function (when, off) {
-        window.__at.push(when - c.currentTime);
-        return start(when, off);
+      n.start = function (...args) {
+        if (Number.isFinite(args[0])) window.__at.push(args[0] - c.currentTime);
+        return start(...args);
       };
       return n;
     };
@@ -843,16 +854,22 @@ const pressed = () => p3.evaluate(() => document.getElementById('sfx-btn').getAt
 const soundPref = () => p3.evaluate(() => { try { return localStorage.getItem('sound'); } catch (e) { return null; } });
 check('звука нет, пока его не включили', (await acCount()) === 0 && (await pressed()) === 'false',
       `contexts: ${await acCount()}, pressed: ${await pressed()}`);
-await clickIn(p3, '#sfx-btn');
-await p3.waitForTimeout(200);
+await p3.route('**/mechanics.mp3*', route => route.fulfill({ status: 503 }), { times: 1 });
+const interrupted = p3.waitForResponse(r => r.url().includes('mechanics.mp3') && r.status() === 503);
+await p3.locator('#sfx-btn').click();
+await (await interrupted).finished();
+await p3.waitForFunction(() => window.rigSound.output);
 check('кнопка заводит контекст и запоминает выбор',
       (await acCount()) === 1 && (await pressed()) === 'true' && (await soundPref()) === 'on',
       `contexts: ${await acCount()}, pressed: ${await pressed()}, pref: ${await soundPref()}`);
-await clickIn(p3, '#sfx-btn');
-await p3.waitForTimeout(200);
+await p3.locator('#sfx-btn').click();
+await p3.waitForFunction(() => window.__acs[0].state === 'suspended');
 check('повторное нажатие выключает и второго контекста не заводит',
       (await acCount()) === 1 && (await pressed()) === 'false' && (await soundPref()) === 'off',
       `contexts: ${await acCount()}, pressed: ${await pressed()}, pref: ${await soundPref()}`);
+await p3.locator('#sfx-btn').click();
+await p3.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
+check('enabling again retries a failed recording without a second context', (await acCount()) === 1, await acCount());
 await p3.close();
 
 // 30. Синтез. Проверка выше ничего не говорит о том, что звук вообще
@@ -870,8 +887,8 @@ await p4.addInitScript(acProbe);
 await p4.goto(url, { waitUntil: 'load' });
 await p4.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p4.waitForTimeout(1200);
-await clickIn(p4, '#sfx-btn');
-await p4.waitForTimeout(400);
+await p4.locator('#sfx-btn').click();
+await p4.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
 const acState = await p4.evaluate(() => window.__acs[0] && window.__acs[0].state);
 check('включённый звук поднимает контекст', acState === 'running', String(acState));
 // Ждём конца первой сборки. Пока она идёт, reassemble() сам себя блокирует, а
@@ -1752,8 +1769,11 @@ check('desktop actions unlock the seven original achievements', await originalBa
       await field.locator('#scores').textContent());
 await field.close();
 
-const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, reducedMotion: 'reduce' });
+const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 mobile.on('pageerror', e => errors.push(String(e)));
+await mobile.addInitScript(acProbe);
+const recordings = [];
+mobile.on('request', req => { if (req.url().includes('mechanics.mp3')) recordings.push(req.url()); });
 await mobile.goto(url);
 const tapPhone = selector => mobile.locator(selector).tap();
 const partButton = name => mobile.locator('#pocket').getByRole('button', { name, exact: true }).tap();
@@ -1763,6 +1783,35 @@ check('the phone shows the chassis and all contacts without desktop resources',
       await mobile.locator('.links a:visible').count() === 6 && !(await rigAssets(mobile)).length &&
       await mobile.locator('#machine svg').isVisible() && await mobile.locator('#machine .activity').count() === 6,
       await rigAssets(mobile));
+check('contact links fit a small phone before service opens', await mobile.evaluate(() =>
+  document.querySelector('.links').getBoundingClientRect().bottom < innerHeight &&
+  document.querySelector('.email a').href === 'mailto:i@cosmdandy.dev' &&
+  document.documentElement.scrollWidth <= innerWidth) && await mobile.locator('#inspect').isHidden(), 'profile');
+await mobile.evaluate(() => { navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); }; });
+await tapPhone('#copy-email');
+check('denied clipboard access leaves a selectable address', await mobile.evaluate(() =>
+  getSelection().toString() === 'i@cosmdandy.dev' && document.getElementById('copy-status').textContent === 'Copy the selected address'), 'copy');
+await mobile.evaluate(() => { delete navigator.clipboard.writeText; });
+await mobile.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+await tapPhone('#copy-email');
+await mobile.getByText('Email copied').waitFor();
+check('the copy button writes just the address', await mobile.evaluate(async () =>
+  await navigator.clipboard.readText() === 'i@cosmdandy.dev'), 'clipboard');
+await mobile.setViewportSize({ width: 640, height: 320 });
+await mobile.locator('#pocket-open').focus();
+await mobile.keyboard.press('Enter');
+check('inspection hides the profile, not the sound switch', await mobile.locator('.links').isHidden() &&
+      await mobile.locator('#sfx-btn').isVisible(), 'service');
+await mobile.keyboard.press('Escape');
+check('returning to the profile keeps focus in the landscape viewport', await mobile.evaluate(() => {
+  const target = document.activeElement, box = target.getBoundingClientRect();
+  return target.id === 'pocket-open' && box.top >= 0 && box.bottom <= innerHeight;
+}), 'focus');
+check('the phone is silent and skips the recording by default', !recordings.length &&
+      await mobile.evaluate(() => !window.__acs.length), recordings);
+await tapPhone('#sfx-btn');
+await mobile.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
+await mobile.setViewportSize({ width: 375, height: 812 });
 await tapPhone('#pocket-tag');
 check('the mobile service tag uses the board serial and BMC MAC',
       (await mobile.locator('#id-strip').innerText()).includes(spec.board.sha) &&
@@ -1772,17 +1821,23 @@ check('turning the chassis stows the tag and exposes the rear', await mobile.loc
       await mobile.locator('#machine .activity').count() === 7, 'rear');
 await tapPhone('#turn');
 await tapPhone('#inspect');
-await partButton('Fans');
+await mobile.selectOption('#component', 'Fans');
 await partButton('Remove fan 1');
 await tapPhone('#pocket-power');
 check('standby stops drive activity', !(await mobile.locator('#machine .activity').count()), 'power');
 await tapPhone('#pocket-power');
+const played = await mobile.evaluate(() => ({ clips: window.__at.length, tones: window.__tones }));
+check('real mobile cues and the achievement play through one context, after POST', recordings.length === 1 &&
+      played.clips >= 4 && played.tones.length === 5 && played.tones[0][0] === 1000 &&
+      played.tones[1][1] > played.tones[0][1] + .13 && await mobile.evaluate(() => window.__acs.length === 1), JSON.stringify(played));
+await tapPhone('#sfx-btn');
+await mobile.waitForFunction(() => window.__acs[0].state === 'suspended');
 await partButton('Insert fan 1');
 check('an intervening shutdown prevents a hot swap', await mobile.evaluate(() => !!localStorage['cd93.badge.cycle'] && !localStorage['cd93.badge.swap']), await scores(mobile));
 await partButton('Remove fan 1');
 await partButton('Insert fan 1');
 check('fan service can earn Hot Swap by itself', await mobile.evaluate(() => !!localStorage['cd93.badge.swap'] && !localStorage['cd93.badge.uptime']), await scores(mobile));
-await partButton('Power');
+await mobile.selectOption('#component', 'Power');
 await partButton('Remove PSU 2');
 await partButton('Insert PSU 2');
 await tapPhone('#pocket-bmc');
@@ -1791,20 +1846,36 @@ await partButton('Network');
 await partButton('Resolve bmc.cd93.test');
 await tapPhone('#pocket-power');
 await tapPhone('#inspect');
-await partButton('J29');
+await mobile.selectOption('#component', 'J29');
 await partButton('Select backup');
 await tapPhone('#pocket-power');
 await mobile.locator('#first-board p').filter({ hasText: oldest.sha }).waitFor({ timeout: 5000 });
 await tapPhone('#first-board button');
 check('J29 restores primary and all seven achievements are attainable on a phone',
       (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await originalBadges(mobile), await scores(mobile));
+check('mute stops all mobile output', await mobile.evaluate(({ clips, tones }) =>
+  !window.rigSound.output && window.__at.length === clips && window.__tones.length === tones.length, played), 'mute');
 const earnedBefore = await scores(mobile);
+await tapPhone('#sfx-btn');
 await mobile.reload();
+check('a saved preference still waits for interaction', recordings.length === 1 &&
+      await mobile.evaluate(() => !window.__acs.length && localStorage.sound === 'on'), recordings);
 await tapPhone('#scores');
 check('local achievements survive reload', await scores(mobile) === earnedBefore && await originalBadges(mobile) &&
       await mobile.locator('#awards li').count() === 28, await scores(mobile));
 await mobile.keyboard.press('Escape');
+await tapPhone('#turn');
+const resumeBoard = Promise.withResolvers();
+await mobile.route('**/server.js*', async route => { await resumeBoard.promise; await route.continue(); });
+const boardRequest = mobile.waitForRequest('**/server.js*');
 await mobile.setViewportSize({ width: 1200, height: 900 });
+await boardRequest;
+await mobile.setViewportSize({ width: 375, height: 812 });
+await mobile.locator('#pocket').waitFor();
+check('returning before desktop load restores the front panel', await mobile.locator('#pocket-power').isVisible() &&
+      await mobile.locator('#turn').getAttribute('aria-label') === 'Show rear panel', 'rotation');
+await mobile.setViewportSize({ width: 1200, height: 900 });
+resumeBoard.resolve();
 await mobile.locator('body.view-rig #board').waitFor();
 check('the desktop shares progress with the mobile card', await scores(mobile) === earnedBefore, await scores(mobile));
 await mobile.close();

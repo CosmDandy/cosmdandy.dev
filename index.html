@@ -140,14 +140,14 @@
 
     <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="style.css?v=6b934a9c">
-    <link rel="stylesheet" href="assets/pocket-service.css?v=03a3ee40" media="(max-width: 820px)">
+    <link rel="stylesheet" href="style.css?v=42603e9d">
+    <link rel="stylesheet" href="assets/pocket-service.css?v=9f870436" media="(max-width: 820px)">
     <link rel="stylesheet" href="assets/network.css?v=e4d0d955">
     <link rel="stylesheet" href="assets/journal.css?v=4d5321fd">
     <link rel="stylesheet" href="assets/achievements.css?v=a68d1230">
     <link rel="preload" media="(min-width: 821px)" as="style" href="server.css?v=ff17d4cf" id="rig-style">
-    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=def4cdab" id="rig-script">
-    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=3ffe7d10" crossorigin id="rig-art">
+    <link rel="preload" media="(min-width: 821px)" as="script" href="server.js?v=52452b76" id="rig-script">
+    <link rel="preload" media="(min-width: 821px)" as="fetch" href="assets/rig.txt?v=07ee022b" crossorigin id="rig-art">
 
     <script type="application/ld+json">
     {
@@ -193,7 +193,7 @@
     <!-- Звук машины. Молчит, пока эту кнопку не нажали: страницу открывают
          как визитку, а не как аттракцион, и щёлкать без спроса ей нечем. -->
     <button class="sfx-btn" id="sfx-btn" type="button" aria-pressed="false"
-            aria-label="Звук выключен, включить" title="Звук выключен, включить">
+            aria-label="Enable sound" title="Enable sound">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M11.2 4.6 6.7 8.4H3.4v7.2h3.3l4.5 3.8Z"/>
@@ -235,35 +235,12 @@
     <main id="card-view">
         <div class="card">
             <div class="glow"></div>
-            <h1>Timofey Kondrashin</h1>
-            <p class="bio">DevOps Engineer</p>
-            <p class="now"><span class="live-dot"></span>currently building infrastructure @ CodeKVT · remote</p>
-
-            <section id="pocket" aria-label="Server simulator" hidden>
-                <div id="machine">
-                    <svg viewBox="0 0 360 180" aria-hidden="true"></svg>
-                    <button id="turn" aria-label="Rotate server">↻</button>
-                    <button id="pocket-tag" aria-expanded="false">ID TAG</button>
-                    <button id="pocket-power" aria-label="Power"></button>
-                </div>
-                <div id="id-strip" hidden>
-                    <samp></samp><a href="assets/cosmdandy.vcf" download>Save contact ↓</a>
-                </div>
-                <div id="readings" aria-live="polite"></div>
-                <div class="pocket-actions">
-                    <button id="inspect" aria-expanded="false">Inspect</button>
-                    <button id="pocket-bmc" aria-expanded="false">BMC</button>
-                </div>
-                <div id="pocket-tools" hidden>
-                    <div id="parts"></div>
-                    <div id="part-info"></div>
-                </div>
-            </section>
-            <nav class="links">
-                <a href="https://blog.cosmdandy.dev" class="link-item" target="_blank" rel="noopener">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                    <span>Blog</span>
-                </a>
+            <header class="profile">
+                <h1>Timofey Kondrashin</h1>
+                <p class="bio">DevOps Engineer</p>
+                <p class="now"><span class="live-dot"></span>CodeKVT · Remote</p>
+            </header>
+            <nav class="links" aria-label="Contact and work">
                 <!-- Единственная ссылка без target: резюме открывается в этой же
                      вкладке. Переход к нему показан переездом имени, а в новую
                      вкладку переезжать неоткуда — там пустой старт. -->
@@ -271,6 +248,16 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                     <span>CV</span>
                 </a>
+                <div class="email">
+                    <a href="mailto:i@cosmdandy.dev" class="link-item">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
+                        <span>i@cosmdandy.dev</span>
+                    </a>
+                    <button id="copy-email" type="button" aria-label="Copy email address" hidden>
+                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h.5"/></svg>
+                    </button>
+                    <output id="copy-status" role="status"></output>
+                </div>
                 <a href="https://github.com/cosmdandy" class="link-item" target="_blank" rel="noopener">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
                     <span>GitHub</span>
@@ -283,11 +270,40 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 4.4L2.4 11.5c-.6.2-.6 1.1.1 1.3l4.8 1.6 1.8 5.8c.2.5.8.7 1.2.4l2.7-2.2 5.3 3.9c.5.4 1.2.1 1.3-.5L22.8 5.5c.2-.7-.5-1.4-1.6-1.1z"/><path d="M8.3 14.4l9.2-7.8"/></svg>
                     <span>Telegram</span>
                 </a>
-                <a href="mailto:i@cosmdandy.dev" class="link-item link-copy" data-copy="i@cosmdandy.dev">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
-                    <span>Email</span>
+                <a href="https://blog.cosmdandy.dev" class="link-item" target="_blank" rel="noopener">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                    <span>Blog</span>
                 </a>
             </nav>
+
+            <section id="pocket" aria-label="Server simulator" hidden>
+                <div class="service-heading">
+                    <button id="profile-back" type="button">‹ Profile</button>
+                    <samp></samp>
+                </div>
+                <div id="machine">
+                    <svg viewBox="0 0 360 180" aria-hidden="true"></svg>
+                    <button id="turn" aria-label="Rotate server">↻</button>
+                    <button id="pocket-tag" aria-expanded="false">ID TAG</button>
+                    <button id="pocket-power" aria-label="Power"></button>
+                </div>
+                <div id="id-strip" hidden>
+                    <samp></samp><a href="assets/cosmdandy.vcf" download>Save contact ↓</a>
+                </div>
+                <div class="machine-line">
+                    <div id="readings" aria-live="polite"></div>
+                    <button id="pocket-open" type="button" aria-controls="pocket-tools">Inspect server</button>
+                </div>
+                <div class="pocket-actions" aria-label="Server controls" role="group">
+                    <button id="inspect" aria-expanded="false">Inspect</button>
+                    <button id="pocket-bmc" aria-expanded="false">BMC</button>
+                </div>
+                <div id="pocket-tools" hidden>
+                    <select id="component" aria-label="Component" hidden></select>
+                    <div id="parts"></div>
+                    <div id="part-info"></div>
+                </div>
+            </section>
         </div>
     </main>
 
@@ -887,7 +903,7 @@
             mouseY = e.clientY;
             cursorGlow.classList.add('visible');
             if (!cursorFrame) cursorFrame = requestAnimationFrame(animate);
-            if (!document.body.classList.contains('view-rig')) updateProximityGlow(mouseX, mouseY);
+            if (window.innerWidth > 820 && !document.body.classList.contains('view-rig')) updateProximityGlow(mouseX, mouseY);
         });
 
         document.addEventListener('mouseleave', () => {
@@ -969,23 +985,26 @@
             cursorFrame = moving ? requestAnimationFrame(animate) : 0;
         }
 
-        document.querySelectorAll('.link-copy').forEach(link => {
-            link.addEventListener('click', e => {
-                e.preventDefault();
-                const value = link.dataset.copy;
-                const span = link.querySelector('span');
-                const original = span.textContent;
-
-                navigator.clipboard.writeText(value).then(() => {
-                    span.textContent = 'Copied';
-                    link.classList.add('copied');
-                    setTimeout(() => {
-                        span.textContent = original;
-                        link.classList.remove('copied');
-                    }, 1500);
-                });
-            });
-        });
+        const copyEmail = document.getElementById('copy-email');
+        const address = document.querySelector('.email a span');
+        const copyStatus = document.getElementById('copy-status');
+        let copyTimer;
+        copyEmail.hidden = false;
+        copyEmail.onclick = async () => {
+            clearTimeout(copyTimer);
+            try {
+                await navigator.clipboard.writeText(address.textContent);
+                copyStatus.textContent = 'Email copied';
+            } catch {
+                const range = document.createRange();
+                range.selectNodeContents(address);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                copyStatus.textContent = 'Copy the selected address';
+            }
+            copyTimer = setTimeout(() => { copyStatus.textContent = ''; }, 3000);
+        };
 
         // Переключатель темы. Два состояния в интерфейсе, три по смыслу: пока
         // в localStorage пусто, страница следует за системой. Это же состояние
@@ -1057,16 +1076,17 @@
          the same run as the schematic. The console reads it instead of
          remembering numbers of its own. -->
     <!-- SPEC:BEGIN -->
-<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":183,"sha":"4381892"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131008G1P6CGN","life":96,"power_on_hours":23841,"unsafe_shutdowns":5},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131009K1P6CGN","life":94,"power_on_hours":23838,"unsafe_shutdowns":6},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242013C1P6CGN","life":97,"power_on_hours":21904,"unsafe_shutdowns":3},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242017M1P6CGN","life":95,"power_on_hours":21897,"unsafe_shutdowns":4},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL3062004D1P6CGN","life":99,"power_on_hours":1986,"unsafe_shutdowns":0},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
+<script type="application/json" id="rig-spec">{"board":{"model":"CD93-FS1","form":"1U","vendor":"CodeKVT","rev":184,"sha":"659A291"},"fw":{"bios_vendor":"AMI Aptio V","bios":"2.6.1","bios_date":"2026-05-14","bmc":"2.14.3","bmc_chip":"AST2600","bmc_date":"2026-04-02","agesa":"TurinPI-SP5 1.0.0.7","psp":"1.5.0.28","smu":"92.15.0","ucode":"0x0b002116","uuid":"4c4f5645-cd93-11f0-b42e-990cd93f0001","mac":"b4:2e:99:0c:d9:3f","ip":"192.168.10.42"},"cpu":{"n":2,"model":"AMD EPYC 9965","short":"EPYC 9965","socket":"SP5","family":"Turin · Zen 5c","cores":192,"threads":384,"tdp":500,"base":2.25,"boost":3.7,"channels":12,"l3":384},"dimm":{"kind":"DDR5 RDIMM","size_gb":96,"speed":6400,"ranks":"2Rx8","banks":[{"code":"L","n":8,"ch":"A–H","cpu":0,"first":41},{"code":"C","n":8,"ch":"I–L / A–D","cpu":"split","first":49},{"code":"R","n":8,"ch":"E–L","cpu":1,"first":57}],"slots":24,"total_gb":2304},"bay":[{"bay":0,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131008G1P6CGN","life":96,"power_on_hours":23841,"unsafe_shutdowns":5},{"bay":1,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2131009K1P6CGN","life":94,"power_on_hours":23838,"unsafe_shutdowns":6},{"bay":2,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242013C1P6CGN","life":97,"power_on_hours":21904,"unsafe_shutdowns":3},{"bay":3,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL2242017M1P6CGN","life":95,"power_on_hours":21897,"unsafe_shutdowns":4},{"bay":4,"filler":true},{"bay":5,"model":"INTEL OPTANE P5800X","kind":"Optane","tb":1.6,"serial":"PHAL3062004D1P6CGN","life":99,"power_on_hours":1986,"unsafe_shutdowns":0},{"bay":6,"filler":true},{"bay":7,"filler":true}],"fan":{"n":4,"model":"twin 40×56 dual-rotor","blades":7,"rotors":4,"rpm_nom":12100,"rpm_max":18000,"policy":[{"id":"Acoustic","rpm":3025},{"id":"Efficiency","rpm":6050},{"id":"Balanced","rpm":12100},{"id":"Performance","rpm":18000}],"policy_default":"Balanced"},"psu":{"n":2,"watt":1300,"model":"CRPS 80 PLUS Titanium"},"riser":[{"slot":1,"link":"PCIe Gen5 ×16","card":"2× 10G SFP+","empty":false},{"slot":2,"link":"PCIe Gen5 ×16","card":null,"empty":true}],"ports":{"sfp":"2× 10G SFP+","sfp_degraded":"1× 1G · degraded","eth":"2× 1GbE","mgmt":"SYSTEM MGMT"},"chips":[{"mark":"PT5161L","ref":"U31"},{"mark":"PEX88048","ref":"U44"},{"mark":"LCMXO3","ref":"U12"},{"mark":"X710","ref":"U21"},{"mark":"SLB9673","ref":"U9"},{"mark":"AST2600","ref":"U79"},{"mark":"BCM54210","ref":"U55"}]}</script>
 <!-- SPEC:END -->
     <script defer src="assets/lab.js?v=70e5571e"></script>
+    <script defer src="assets/sound.js?v=fb989196" data-bank="assets/mechanics.mp3?v=6923773c"></script>
     <script defer src="assets/hardware.js?v=aac55051"></script>
     <script defer src="assets/network.js?v=0e2a5493"></script>
     <script defer src="assets/storage.js?v=60a8930b"></script>
     <script defer src="assets/journal.js?v=f7f19281"></script>
     <script defer src="assets/discoveries.js?v=36c054c4"></script>
     <script defer src="assets/cases.js?v=22051cd2"></script>
-    <script defer src="assets/field.js?v=8adbdb55" data-pocket="assets/pocket.js?v=c4c7a75f"></script>
+    <script defer src="assets/field.js?v=667dc137" data-chassis="assets/chassis.js?v=eee460af" data-pocket="assets/pocket.js?v=e2aff6ae"></script>
 
     <script>
         (function () {

@@ -417,7 +417,7 @@
     const sub = el.querySelector('.co-sub');
     if (!sub) return;
     if (sub.dataset.was === undefined) sub.dataset.was = sub.textContent;
-    sub.textContent = 'скопировано';
+    sub.textContent = 'Email copied';
     el.classList.add('copied');
     wait(1600, function () {
       sub.textContent = sub.dataset.was;
@@ -425,13 +425,15 @@
     });
   }
 
-  document.addEventListener('click', function (e) {
-    const a = e.target.closest('a[href^="mailto:"]');
-    if (!a) return;
+  document.addEventListener('click', async function (e) {
+    const a = e.target.closest('a.callout[href^="mailto:"]');
+    if (!a || e.defaultPrevented) return;
     const addr = a.getAttribute('href').slice(7);
-    if (navigator.clipboard) navigator.clipboard.writeText(addr).catch(function () {});
-    flashCopied(a);
-    line('mail: ' + addr + ' скопирован', 'ok');
+    try {
+      await navigator.clipboard.writeText(addr);
+      flashCopied(a);
+      line('mail: ' + addr + ' copied', 'ok');
+    } catch { line('mail: ' + addr, 'muted'); }
   });
 
   // ── Console ────────────────────────────────────────────────────────────
@@ -1395,7 +1397,7 @@
   function setLid(off) {
     // Тишина, если крышка уже в этом положении: setLid зовут и при
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
-    if (rig.classList.contains('lid-off') !== off) sfx('lid');
+    if (rig.classList.contains('lid-off') !== off) sfxLid(off);
     rig.classList.toggle('lid-off', off);
     const moved = state.lid !== off;
     state.lid = off; save();
