@@ -45,4 +45,17 @@ generates it (`tools/`) may not be copied, modified or redistributed without
 written permission.
 
 Third-party assets keep their own licences: the Inter font under the
-[SIL Open Font License 1.1](https://openfontlicense.org).
+[SIL Open Font License 1.1](https://openfontlicense.org) and the recordings
+edited into [mechanics.mp3](assets/mechanics.mp3) under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Freesound recordings: [1U server fan](https://freesound.org/people/tt_runscript/sounds/732705/),
+[computer case](https://freesound.org/people/Runey/sounds/59810/),
+[metal drawer](https://freesound.org/people/AudioPapkin/sounds/816648/),
+[drawer travel](https://freesound.org/people/AudioPapkin/sounds/816652/),
+[metal slides](https://freesound.org/people/j1987/sounds/94986/),
+[plastic catch](https://freesound.org/people/florian_reinke/sounds/63532/),
+[5.25-inch floppy drive](https://freesound.org/people/micropolis/sounds/636260/),
+[8-inch floppy drive](https://freesound.org/people/micropolis/sounds/637059/),
+[USB connectors](https://freesound.org/people/mm.802/sounds/737898/) and
+[power switch](https://freesound.org/people/cookies%2Bpolicy/sounds/556627/).

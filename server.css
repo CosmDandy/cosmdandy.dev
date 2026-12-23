@@ -1248,6 +1248,16 @@ body.view-rig .sfx-btn { display: grid; }
      ловить не должна: кнопки на ней не видно, а перехватить щелчок по тому,
      что оказалось под ней справа, невидимая кнопка вполне может. */
   .rig.lid-off .lid-btn-svg { pointer-events: none; }
+  .rig.assembly:not(.lid-off) #board *, .rig.assembly.opening #board * {
+    animation-play-state: paused !important;
+  }
+  .rig.assembly.lid-off .lid {
+    transition: translate 0.72s cubic-bezier(0.42, 0, 0.3, 1), scale 0.25s ease 0.08s,
+                opacity 0.36s ease 0.3s;
+  }
+  .rig.assembly.lid-off .baffle { transition: transform 0.4s ease 0.45s, opacity 0.3s ease 0.45s; }
+  .rig:not(.ready):not(.assembly) :is(.lid, .baffle) { transition: none; }
+  .rig:not(.lid-off) .pick, .rig.opening .pick { pointer-events: none; }
 
   /* Бирки со ссылками живут по крышке: под закрытым листом их не видно, и
      ткнуть в них нельзя — на живой машине надписи на плате читают, только
@@ -1289,7 +1299,7 @@ body.view-rig .sfx-btn { display: grid; }
 
   .id-btn, .lid-on-btn { cursor: pointer; }
   .lid-on-btn { display: none; }
-  .rig.lid-off .lid-on-btn { display: block; }
+  .rig.lid-off:not(.opening, .assembly) .lid-on-btn { display: block; }
   .lid-on-btn:hover rect:nth-of-type(2) { stroke: var(--cyan); fill: #1c2a31; }
   .id-btn:hover circle:first-child { stroke: rgba(181,137,0,0.6); }
 
@@ -1678,7 +1688,11 @@ body.view-rig .sfx-btn { display: grid; }
     animation-play-state: paused;
   }
   .fan-blades.aux { animation-duration: var(--spin-aux); }
-  .rig.on .fan-blades { animation-play-state: running; }
+  .rig.on .fan-blades, .rig.coasting .fan:not(.pulled) .fan-blades { animation-play-state: running; }
+  .rig.coasting .fan .rotor-blur, .rig.coasting .fan .rotor-vane,
+  .rig.spooling .fan:not(.pulled) .rotor-blur, .rig.spooling .fan:not(.pulled) .rotor-vane {
+    transition-duration: 1.9s;
+  }
 
   /* Blades or blur. Past a few thousand rpm an impeller is a translucent disc
      and nothing else — a blade crosses any given point faster than the eye
@@ -2115,6 +2129,14 @@ body.view-rig .sfx-btn { display: grid; }
       animation: locatePort 0.8s steps(1, end) infinite;
     }
   }
+  .rig .psu.no-input :is(.led, .led.aux), .rig .port-locator.link-down:not(.locating) :is(.led-link, .led-act),
+  .rig .bay.failed .led-act { animation: none; fill-opacity: .08; }
+  .rig.service.lid-off .port-locator .port-outline { pointer-events: all; }
+  .rig .psu.no-input .fan-blades { animation-play-state: paused; }
+  .rig.on .bay.failed .led:not(.halo) { fill: #ff9a37; fill-opacity: 1; animation: none; }
+  .rig.on.halted .bay .led-act { fill-opacity: .08; animation: none; }
+  .rig.service.lid-off :is(.port-locator, [data-unit="bmc"], .bay.pulled .drive-body) { pointer-events: auto; cursor: pointer; }
+  .rig.service.lid-off :is(.port-locator, [data-unit="bmc"], .bay.pulled .drive-body):is(:hover, :focus-visible) { outline: 1px solid var(--cyan); }
 
   /* ── cpu ──────────────────────────────── */
   /* The processor stays in the socket — what comes off is the heatsink, as if

@@ -1,0 +1,208 @@
+body:has(#card-view) {
+  --space: clamp(16px, 5vw, 26px);
+  --top: max(env(safe-area-inset-top), clamp(26px, 15svh - 55px, 90px));
+  --accent: #73e5ce;
+  --line: #9dc5ca30;
+  --muted: #9eb4bb;
+  --type: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  background: radial-gradient(ellipse at 86% 0%, #0c3037, transparent 62%), #071116;
+  color-scheme: dark;
+}
+body:has(#card-view) .dots { opacity: .42; }
+#card-view .glow { display: none; }
+#card-view :is(h1, .bio, .now, .link-item) { animation-delay: 0s; animation-duration: .25s; }
+#card-view { max-width: 470px; padding: var(--top) var(--space) 0; }
+.profile { text-align: left; margin-bottom: clamp(18px, 4svh, 34px); }
+.profile h1 {
+  color: #f0f7f8;
+  font-size: clamp(1.38rem, 6.85vw, 2rem);
+  letter-spacing: -.045em;
+  margin: 0 42px 10px 0;
+  text-wrap: balance;
+}
+.profile .bio, .profile .now {
+  display: inline-block;
+  color: var(--muted);
+  font-size: clamp(.77rem, 3.5vw, .95rem);
+  margin: 0;
+  letter-spacing: 0;
+}
+.profile .bio { color: #dae9ec; }
+.profile .live-dot { margin: 0 8px; background: var(--accent); width: 5px; height: 5px; box-shadow: 0 0 9px #46e8cc99; }
+html.theme-locked body.view-card:has(#pocket:not([hidden])) #sfx-btn {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  z-index: 4;
+  top: calc(var(--top) - 6px);
+  right: max(calc(var(--space) - 6px), 50% - 215px);
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  border: 0;
+  box-shadow: none;
+  background: none;
+  opacity: 1;
+  animation: none;
+}
+#sfx-btn svg { width: 21px; height: 21px; }
+#sfx-btn[aria-pressed=true] svg { color: var(--accent); }
+#sfx-btn[aria-pressed=true] .sfx-mute, #sfx-btn[aria-pressed=false] .sfx-wave { display: none; }
+#card-view :focus-visible, #sfx-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#card-view .links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 8px;
+  align-items: center;
+}
+#card-view .link-item {
+  justify-content: center;
+  padding: 0;
+  gap: 7px;
+  border: 0;
+  border-radius: 10px;
+  color: #c6d9dd;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  min-height: 48px;
+  font-size: .88rem;
+}
+#card-view .link-item::before { display: none; }
+#card-view .link-item span { flex-grow: 0; }
+#card-view #cv-link { color: #092925; background: var(--accent); font-weight: 600; }
+#card-view .email { grid-column: span 3; }
+#card-view .email a {
+  padding-right: 40px;
+  color: #dcebed;
+  border: 1px solid #97c5ca45;
+  background: #10232b;
+  gap: 9px;
+  font-size: clamp(.8rem, 3.65vw, .94rem);
+}
+#card-view #copy-email { color: #acccd0; }
+#card-view .links > a:not(#cv-link) {
+  min-height: 64px;
+  flex-direction: column;
+  font-size: .76rem;
+  color: #aec4ca;
+}
+#card-view .links > a:not(#cv-link) svg { width: 22px; height: 22px; color: #deedee; }
+#card-view .links > a:not(#cv-link):is(:active, :hover), #card-view #copy-email:hover { color: var(--accent); }
+#pocket { margin: clamp(14px, 3.6svh, 32px) 0 0; padding-top: clamp(16px, 3svh, 30px); border-top: 1px solid var(--line); }
+#machine { isolation: isolate; }
+#machine::before {
+  content: '';
+  position: absolute;
+  inset: -18% -30%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse, #1d5e6145, transparent 67%);
+}
+#machine svg { filter: drop-shadow(0 13px 10px #0007); }
+#machine #turn { border-radius: 50%; color: #b7cdd3; font-weight: 400; background: #0e2028; border-color: var(--line); }
+.machine-line, .service-heading { display: flex; align-items: center; gap: 8px; }
+.machine-line { justify-content: space-between; margin-top: 10px; }
+#readings {
+  font: clamp(.7rem, 3vw, .8rem)/1.6 var(--type);
+  color: #b7cbd0;
+  margin: 0;
+  text-align: left;
+  text-wrap: pretty;
+}
+#readings::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  background: #81939d;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+#readings[data-state=ok]::before { background: #b9ef64; box-shadow: 0 0 7px #b3eb5477; }
+#readings[data-state=warning]::before { background: #ffac68; }
+#pocket :is(#pocket-open, #profile-back) {
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  white-space: nowrap;
+}
+#pocket-open::after { content: ' →'; }
+#card-view ~ .meta {
+  position: static;
+  flex-wrap: wrap;
+  color: #8ca3ab;
+  font-size: clamp(.65rem, 2.85vw, .72rem);
+  gap: 0 7px;
+  margin: clamp(14px, 5svh, 50px) 12px max(env(safe-area-inset-bottom), 18px);
+}
+#card-view ~ .meta a, #scores { display: inline-flex; min-height: 44px; align-items: center; padding: 0; margin: 0; }
+#scores[hidden], #pocket :is(#parts, #pocket-shell, #part-info)[hidden],
+#pocket:not(.servicing) :is(.service-heading, #pocket-tools, .pocket-actions),
+#card-view .card:has(.servicing) > :is(.profile, .links), #pocket.servicing #pocket-open { display: none; }
+body:has(#pocket.servicing) { --top: max(env(safe-area-inset-top), 18px); }
+#pocket.servicing { margin: 0; padding: 0; border-top: 0; }
+.service-heading { margin: -6px 0 8px; }
+.service-heading samp { color: var(--muted); font: .8rem var(--type); margin-left: auto; margin-right: 48px; }
+.servicing .machine-line { justify-content: center; margin: 6px 0 14px; }
+.pocket-actions, #parts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+#pocket .pocket-actions button, #parts button {
+  background: transparent;
+  border: 0;
+  color: #acc4cb;
+  border-radius: 7px;
+  font-size: clamp(.75rem, 3.4vw, .9rem);
+}
+.pocket-actions { background: #08141a; border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+#pocket .pocket-actions button[aria-expanded=true], #pocket #parts button[aria-pressed=true] { color: var(--accent); background: #173a3e; }
+#pocket-tools { margin-top: 12px; text-align: left; }
+#part-info { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; font: .82rem/1.5 var(--type); overflow-wrap: anywhere; color: #b6cbd0; }
+#part-info > :is(p, label) { width: 100%; }
+#part-info p:first-child { color: #e4f0f1; }
+#part-info label { display: flex; align-items: center; justify-content: space-between; }
+#part-info select { min-width: 50%; }
+#pocket select, #pocket-command {
+  font: 1rem var(--type);
+  min-height: 44px;
+  color: #d9e8ea;
+  background: #0b1c22;
+  border: 1px solid #446169;
+  border-radius: 8px;
+  padding-inline: 10px;
+}
+#component { width: 100%; }
+#pocket-tools :is(#part-info, #pocket-shell) button, #pocket #pocket-rear {
+  padding: 0 12px;
+  flex: 1 1 auto;
+  font: .84rem Inter, sans-serif;
+  border-radius: 8px;
+  color: #dbeced;
+  background: #17313a;
+  border: 1px solid #87b2be38;
+}
+#pocket #pocket-rear { width: 100%; margin-bottom: 12px; }
+#pocket-shell:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+#pocket-shell pre {
+  grid-column: 1 / -1;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32svh;
+  overflow: auto;
+  padding: 12px;
+  margin: 0;
+  background: #040e13;
+  color: #b9e8de;
+  border-radius: 8px;
+  font: .8rem/1.6 var(--type);
+}
+#pocket-command { min-width: 0; }
+#pocket :disabled { opacity: .6; }
+@media (max-width: 360px) {
+  #card-view .email a svg { display: none; }
+  .machine-line { gap: 4px; }
+  #pocket-open { font-size: .76rem; }
+}

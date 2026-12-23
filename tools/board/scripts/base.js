@@ -21,6 +21,8 @@
   // console and the board cannot drift apart. Everything else is derived from
   // the DOM (what is in place right now) and from NVRAM (how it is
   // configured). There must be no literals in the commands.
+  const L = window.lab;
+  let desktopActive = false;
   let HW = {};
   try { HW = JSON.parse(document.getElementById('rig-spec').textContent); } catch (e) {}
 
@@ -69,6 +71,7 @@
 
   function finishAssembly() {
     rig.classList.remove('assembly');
+    if (desktopActive) syncAccess();
   }
 
   // Конец сборки узнаём у самих анимаций, а не по часам. Таймер идёт по
@@ -132,6 +135,15 @@
   }
 
   /** Reassemble the machine: pull the units and seat them again on schedule. */
+  function assemble() {
+    if (!rig.classList.contains('lid-off')) setLid(true);
+    whenSeated(function () {
+      finishAssembly();
+      line('all units seated · power on', 'ok');
+      powerOn();
+    });
+  }
+
   function reassemble() {
     if (rig.classList.contains('assembly')) return;
     // Собирают машину обесточенной: на живой ни планку не воткнёшь, ни
@@ -152,12 +164,7 @@
     rig.classList.add('assembly');
     // Только здесь, а не в первой сборке при загрузке: та идёт до любого
     // жеста, и звука браузер для неё всё равно не даст.
-    sfxAssembly();
-    whenSeated(function () {
-      finishAssembly();
-      line('all units seated · power on', 'ok');
-      powerOn();
-    });
+    assemble();
   }
 
   // ── Подсказка над границей занятости ─────────────────────────────────
@@ -364,6 +371,7 @@
   function linksLive() {
     const c = rig.classList;
     return c.contains('lid-off')
+      && !c.contains('opening')
       && !c.contains('service')
       && !c.contains('assembly')
       && !c.contains('stowing')
@@ -381,6 +389,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const part = accessTarget(e);
+      if (part && !drag?.moved) return placeHint({ text: part.getAttribute('aria-label') }, e.clientX, e.clientY);
       const control = e.target.closest('.service-control');
       if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
@@ -413,7 +423,7 @@
     const sub = el.querySelector('.co-sub');
     if (!sub) return;
     if (sub.dataset.was === undefined) sub.dataset.was = sub.textContent;
-    sub.textContent = 'скопировано';
+    sub.textContent = 'Email copied';
     el.classList.add('copied');
     wait(1600, function () {
       sub.textContent = sub.dataset.was;
@@ -421,13 +431,15 @@
     });
   }
 
-  document.addEventListener('click', function (e) {
-    const a = e.target.closest('a[href^="mailto:"]');
-    if (!a) return;
+  document.addEventListener('click', async function (e) {
+    const a = e.target.closest('a.callout[href^="mailto:"]');
+    if (!a || e.defaultPrevented) return;
     const addr = a.getAttribute('href').slice(7);
-    if (navigator.clipboard) navigator.clipboard.writeText(addr).catch(function () {});
-    flashCopied(a);
-    line('mail: ' + addr + ' скопирован', 'ok');
+    try {
+      await navigator.clipboard.writeText(addr);
+      flashCopied(a);
+      line('mail: ' + addr + ' copied', 'ok');
+    } catch { line('mail: ' + addr, 'muted'); }
   });
 
   // ── Console ────────────────────────────────────────────────────────────
@@ -638,10 +650,11 @@
   function badConfig() {
     const gone = sel => chassis.querySelectorAll(sel + '.pulled').length
       && chassis.querySelectorAll(sel + '.pulled').length === chassis.querySelectorAll(sel).length;
-    return !!(gone('.dimm') || gone('.cpu-slot'));
+    return desktopActive ? !L.machine.training(desktopHost()).ok : !!(gone('.dimm') || gone('.cpu-slot'));
   }
 
   function updateFault() {
+    reportParts();
     let any = false;
     // Единственная лампа, которую зажигает не вынутый узел, а строка в
     // прошивке: без окна выше четырёх гигабайт карте в райзере некуда лечь
@@ -650,11 +663,12 @@
     const no4g = rig.classList.contains('nv-no4g')
                  && HW.riser.some(r => !r.empty);
     for (const key in LP_MAP) {
-      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g);
+      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g) ||
+        (key === 'ps' && L.ac() < 2) || (key === 'dasd' && L.raid.state() !== 'clean') || (key === 'nic' && state.powered && !L.net.active());
       rig.classList.toggle('fault-' + key, on);
       any = any || on;
     }
-    const cnfg = badConfig();
+    const cnfg = badConfig() || L.hung();
     rig.classList.toggle('fault-cnfg', cnfg);
     any = any || cnfg;
     const wasAny = rig.classList.contains('has-fault');
@@ -683,9 +697,9 @@
   function faultLog() {
     const rows = [];
     for (const key in LP_MAP) {
-      if (chassis.querySelector(LP_MAP[key])) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
+      if (rig.classList.contains('fault-' + key)) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
     }
-    if (badConfig()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
+    if (badConfig() || L.hung()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
     const latched = rig.classList.contains('fault-latched');
     if (!rows.length && !latched) return [];
     if (rows.length) {
@@ -710,8 +724,7 @@
   let poweredBeforeLoss = false;
 
   function updateMains() {
-    const total = chassis.querySelectorAll('.psu').length;
-    const down = total > 0 && chassis.querySelectorAll('.psu.pulled').length >= total;
+    const down = desktopActive && !L.ac();
     if (down === mainsDown) return;
     mainsDown = down;
     rig.classList.toggle('blackout', down);
@@ -723,9 +736,8 @@
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
       poweredBeforeLoss = state.powered;
-      state.powered = false; save();
-      setPower('standby');
-      line('all psu removed · ac lost, system down hard', 'err');
+      if (state.powered) powerOff('ac');
+      line('ac lost, system down hard', 'err');
       selAdd('Power Unit · power lost — оба ввода обесточены разом', 'err');
     } else {
       line('ac restored · standby', 'warn');
@@ -788,7 +800,7 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
-    updateThermal(on);
+    updateThermal(on && !L.hung());
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
@@ -834,14 +846,19 @@
 
   let stowTimer;
   function toggleService() {
+    if (rig.matches('.service') && liveBoard.querySelector('.pick.pulled, .pick.unlatched')) {
+      if (rig.matches('.opening')) return;
+      if (!rig.matches('.lid-off')) return setLid(true, toggleService);
+    }
     clearTimeout(stowTimer);
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
     serviceTools.inert = !on || screenOpen();
     syncServiceControls();
+    syncAccess();
     if (on && !rig.classList.contains('zoom')) startTerminals();
-    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
+    line(on ? 'service mode engaged · click a network jack for rear cables · bmc for management · help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
     if (on) return;
     gesture = null;
@@ -869,6 +886,7 @@
     // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
     // разом, читаются рывком.
     hotParts = new WeakSet();
+    L.emit('reassembled');
     rig.classList.add('stowing');
     stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
     chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
@@ -892,7 +910,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || contactCard.open) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
@@ -931,13 +949,19 @@
   // machine apart.
   chassis.addEventListener('click', function (e) {
     if (rig.classList.contains('service')) {
+      const part = accessTarget(e);
+      if (part) {
+        e.preventDefault();
+        hideLinkHint();
+        return access.get(part)();
+      }
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
+      if (!rig.matches('.lid-off:not(.archive, .assembly, .opening)')) return;
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
-      const before = pick.classList.contains('pulled');
       if (kind && kind.pull) {
         // Такой узел и звучит сам: только он знает, что это было — откинутая
         // защёлка, ход по направляющим или возврат в корзину. Снаружи все три
@@ -951,13 +975,7 @@
         line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
       }
       updateFault();
-      if (state.powered && liveBoard.contains(pick) && pick.matches('.fan, .psu, .bay')) {
-        if (!before && pick.matches('.pulled')) hotParts.add(pick);
-        if (before && !pick.matches('.pulled') && hotParts.delete(pick)) {
-          window.unlockBadge?.('swap');
-          if (pick.matches('.psu') && !liveBoard.querySelector('.psu.pulled')) window.unlockBadge?.('uptime');
-        }
-      }
+      syncLinks();
       return;
     }
     const unit = e.target.closest('.unit[data-href]');
@@ -1010,7 +1028,11 @@
   }
 
   function pickView() {
-    if (!wide.matches) setZoom(false, true);
+    if (!wide.matches) {
+      setZoom(false, true);
+      for (const shell of shells) if (shell.stress) stopStress(shell, 'session suspended');
+      updateThermal(false);
+    }
     setView(wide.matches ? 'rig' : 'card');
     if (screenOpen()) shadow(wide.matches);
   }
@@ -1373,7 +1395,7 @@
   // @part: screen
 
   // ── Start-up ───────────────────────────────────────────────────────────
-  const first = !state.visited;
+  const first = !state.visited && !L.read('chassis', null);
   const restoredAt = Date.now();
   if (state.powered && (!Number.isSafeInteger(state.bootAt) || state.bootAt <= 0 || state.bootAt > restoredAt)) {
     state.bootAt = restoredAt;
@@ -1383,18 +1405,43 @@
   // The cover. A visitor should not have to guess that it needs taking off:
   // on the first visit it comes off by itself. Putting it back is done by a
   // button on the board, next to the service mode switch.
-  function setLid(off) {
+  function setLid(off, after) {
     // Тишина, если крышка уже в этом положении: setLid зовут и при
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
-    if (rig.classList.contains('lid-off') !== off) sfx('lid');
+    const changed = rig.classList.contains('lid-off') !== off;
+    if (changed && (desktopActive || first)) sfxLid(off);
     rig.classList.toggle('lid-off', off);
+    const slide = changed && off && !reduced && (desktopActive || first) &&
+      document.getElementById('lid').getAnimations().find(a => a.transitionProperty === 'translate');
+    if (slide) rig.classList.add('opening');
+    const moved = state.lid !== off;
     state.lid = off; save();
+    if (desktopActive) syncAccess();
+    if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
+    if (slide) {
+      const clear = () => {
+        rig.classList.remove('opening');
+        syncServiceControls();
+        if (desktopActive) syncAccess();
+        if (rig.matches('.lid-off')) after?.();
+      };
+      slide.finished.then(clear, clear);
+    } else after?.();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.
   function bindLid(id, off, msg) {
-    onBoard(id, function () { setLid(off); line(msg, 'muted'); });
+    onBoard(id, function () {
+      if (rig.matches('.assembly, .opening')) return;
+      if (!off && liveBoard.getAnimations({ subtree: true }).some(a =>
+          a.transitionProperty === 'transform' && a.effect.target.closest('.pick'))) {
+        line('Wait for the component to stop moving.', 'warn');
+        return;
+      }
+      setLid(off);
+      line(msg, 'muted');
+    });
   }
   const assembleBtn = document.getElementById('assemble-btn');
   if (assembleBtn) {
@@ -1407,8 +1454,8 @@
   bindLid('lid-remove', true, 'cover removed');
   bindLid('lid-on', false, 'cover in place');
 
-  setLid(!!state.lid);
-  wait(260, function () { rig.classList.add('ready'); });
+  if (first && !reduced) rig.classList.add('ready');
+  else wait(260, function () { rig.classList.add('ready'); });
 
   if (first && !reduced) {
     // Первый заход целиком: закрытая машина, с неё сходит крышка, и узлы
@@ -1417,19 +1464,14 @@
     // разобранной — иначе смотреть на её сборку гость приходит к шапочному
     // разбору.
     armAssembly(function () {
-      if (!state.lid) wait(1500, function () { setLid(true); });
       line('chassis empty · fans and psu first', 'muted');
-      wait(3.0 * 1000, function () { line('cpu seated · dimms by channel', 'muted'); });
-      wait(5.1 * 1000, function () { line('risers in · drives last', 'muted'); });
-      whenSeated(function () {
-        finishAssembly();
-        line('all units seated · power on', 'ok');
-        powerOn();
-      });
+      wait(3000, function () { line('cpu seated · dimms by channel', 'muted'); });
+      wait(5100, function () { line('risers in · drives last', 'muted'); });
+      assemble();
     });
   } else {
-    setLid(true);
     finishAssembly();
+    setLid(true);
   }
 
   if (first && !reduced) {
@@ -1459,5 +1501,126 @@
     tick();
   }
 
-  window.setInterval(tick, 1000);
+  const socketsLab = [];
+  for (const [kind, selector, attr] of [
+    ['cpu', '.cpu-slot', 'cpu'], ['sink', '.cpu-slot', 'cpu'], ['fan', '.fan[data-fan]', 'fan'],
+    ['psu', '.psu[data-psu]', 'psu'], ['dimm', '.dimm[data-dimm]', 'dimm'],
+    ['disk', '.bay.pick[data-unit]', 'unit'], ['riser', '.riser[data-riser]', 'riser']
+  ]) {
+    for (const node of liveBoard.querySelectorAll(selector)) {
+      const raw = node.dataset[attr];
+      const id = kind === 'dimm' ? raw : Number(raw.replace(/^hdd/, ''));
+      if (kind === 'disk' && !L.raid.drive(id)) continue;
+      socketsLab.push({ kind, node, id, flag: kind === 'cpu' ? 'opened' : 'pulled', out: false });
+    }
+  }
+  function desktopHost() {
+    const missing = { cpu: [], sink: [], fan: [], psu: [], dimm: [], disk: [], riser: [] };
+    for (const { kind, node, id, flag } of socketsLab) if (node.classList.contains(flag)) missing[kind].push(id);
+    const running = state.powered && !L.hung();
+    const { mode, pxe, netStack, above4g, vmedia } = nv;
+    return { powered: state.powered, running, mobile: false, lid: state.lid, missing,
+      load: running ? thermal.load : 0, heat: thermal.heat, watts: mainsDown ? 0 : metric('power').v,
+      rpm: state.powered && missing.fan.length < HW.fan.n ? fanRpmNow(nv) : 0, nv: { mode, pxe, netStack, above4g, vmedia } };
+  }
+  function reportParts() {
+    if (!desktopActive || L.host()?.mobile) return;
+    for (const unit of socketsLab) {
+      const { node, kind, id, flag } = unit;
+      const out = node.classList.contains(flag);
+      if (unit.out === out) continue;
+      unit.out = out;
+      const hot = state.powered && !L.hung() && ['fan', 'disk', 'psu'].includes(kind);
+      if (hot && out) hotParts.add(node);
+      L.emit('part', { kind, id, out, powered: state.powered, message: kind.toUpperCase() + ' ' + id + (out ? ' removed' : ' installed') });
+      if (hot && !out && hotParts.delete(node)) {
+        window.unlockBadge?.('swap');
+        if (kind === 'psu' && L.ac() === 2) window.unlockBadge?.('uptime');
+      }
+    }
+  }
+  const access = new Map();
+  function bindAccess(node, label, action) {
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', label);
+    node.setAttribute('tabindex', '-1');
+    access.set(node, action);
+    node.addEventListener('keydown', e => {
+      if (!serviceReady() || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    });
+  }
+  for (const port of liveBoard.querySelectorAll('.port-locator')) {
+    const name = port.dataset.iface;
+    bindAccess(port, name + ' · Rear panel', () => L.rear(name));
+  }
+  bindAccess(liveBoard.querySelector('[data-unit="bmc"]'), 'BMC · Remote management', () => L.management());
+  for (const bay of liveBoard.querySelectorAll('.bay.pick')) {
+    const id = Number(bay.dataset.unit.slice(3));
+    bindAccess(bay.querySelector('.drive-body'), 'Replace SSD in bay ' + id, () => {
+      if (!bay.classList.contains('pulled')) return;
+      const old = L.raid.drive(id).serial;
+      if (!confirm('Replace ' + old + ' in carrier ' + id + '? The new SSD is blank.')) return;
+      if (L.raid.replace(id)) line('Bay ' + id + ' · fitted ' + L.raid.drive(id).serial, 'ok');
+      else line('Keep this drive. The array needs it to recover.', 'warn');
+    });
+  }
+  function accessTarget(e) {
+    if (!serviceReady()) return;
+    const node = e.target.closest('.port-locator, [data-unit="bmc"], .bay.pulled .drive-body');
+    if (access.has(node)) return node;
+  }
+  function syncAccess() {
+    for (const node of access.keys()) {
+      const visible = !node.matches('.drive-body') || node.closest('.bay.pulled');
+      node.setAttribute('tabindex', visible && serviceReady() ? '0' : '-1');
+    }
+  }
+  function syncLinks() {
+    for (const { kind, id, node } of socketsLab) {
+      if (kind === 'psu') node.classList.toggle('no-input', !L.net.feed(id));
+      if (kind === 'disk') node.classList.toggle('failed', L.raid.drive(id).failed);
+    }
+    for (const port of liveBoard.querySelectorAll('.port-locator')) port.classList.toggle('link-down', !L.net.up(port.dataset.iface));
+    liveBoard.querySelector('[data-unit="bmc"]').classList.toggle('link-down', !L.bmc());
+    syncAccess();
+    rig.classList.toggle('halted', L.hung());
+  }
+  function labInventory(source) {
+    const h = desktopHost();
+    if (source === 'bmc' ? !L.bmc() : source === 'os' ? !h.running : !h.powered) return '';
+    L.emit('inventory', { source, signature: L.signature(h) });
+    return [HW.board.model + ' · ' + cpuState(nv).sockets + ' CPU · ' + dimmState().gb + ' GB',
+      (HW.fan.n - h.missing.fan.length) + ' fans · ' + (HW.psu.n - h.missing.psu.length) + ' PSU',
+      ...HW.bay.filter(b => !b.filler && !h.missing.disk.includes(b.bay)).map(b => 'Bay ' + b.bay + ': ' + L.raid.drive(b.bay).serial)].join('\n');
+  }
+  desktopActive = true;
+  L.connect('desktop', {
+    host: desktopHost, inspect: labInventory,
+    restore(h) {
+      if (first && !reduced) return;
+      nv = loadNv();
+      state.powered = h.powered;
+      state.lid = !!h.lid;
+      rig.classList.toggle('lid-off', state.lid);
+      for (const s of socketsLab) {
+        s.out = Array.isArray(h.missing[s.kind]) && h.missing[s.kind].includes(s.id);
+        s.node.classList.toggle(s.flag, s.out);
+        if (s.kind === 'disk') s.node.classList.toggle('unlatched', s.out);
+      }
+      setPower(state.powered ? 'on' : 'standby');
+      save();
+    },
+    power(on, reason) {
+      if (state.powered === on || (on && rig.classList.contains('init'))) return;
+      if (on && nv.powerOnPw) document.getElementById('management').close();
+      if (on) powerOn(reason); else powerOff(reason);
+    },
+    resetting: () => rig.classList.contains('bmc-reset'),
+    log(e) { selAdd(e.message, e.level); if (e.type === 'fault' || e.type === 'thermal') line(e.message, e.level); },
+    sync() { syncLinks(); updateFault(); }
+  });
+  window.setInterval(() => { if (!L.host()?.mobile) tick(); }, 1000);
 })();

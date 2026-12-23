@@ -7,6 +7,7 @@
 // changes behaviour — without this test only a human clicking a node would
 // notice the breakage.
 import { createRequire } from 'node:module';
+import { testLab } from './lab.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
@@ -41,6 +42,12 @@ const hideInputs = () => document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('input').forEach(el => { el.style.display = 'none'; });
 });
 await page.addInitScript(hideInputs);
+await page.addInitScript(() => {
+  document.addEventListener('animationstart', e => {
+    if (!e.animationName.startsWith('seat') || window.__uncovered) return;
+    window.__uncovered = { opacity: +getComputedStyle(document.getElementById('lid')).opacity };
+  });
+});
 
 await page.goto(url, { waitUntil: 'load' });
 await page.locator('body.view-rig #board').waitFor({ state: 'attached' });
@@ -66,6 +73,8 @@ check('standby mode', (await rigCls()).includes('standby') || (await rigCls()).i
 await page.waitForFunction(
   () => !document.getElementById('rig').classList.contains('assembly'), null, { timeout: 20000 }
 ).catch(() => {});
+check('the lid clears before the first part moves', await page.evaluate(() => window.__uncovered?.opacity === 0),
+      JSON.stringify(await page.evaluate(() => window.__uncovered)));
 check('assembly finished', !(await rigCls()).includes('assembly'), await rigCls());
 const seated = await page.evaluate(() => {
   const vis = sel => [...document.querySelectorAll(sel)]
@@ -149,6 +158,8 @@ check('log has a line about fan', (await logText()).includes('fan'), '');
 await click('.dimm');
 await page.waitForTimeout(200);
 check('dimm pulled', (await cls('.dimm')).includes('pulled'), await cls('.dimm'));
+await click('#lid-on');
+check('the cover cannot close while a module is moving', (await rigCls()).includes('lid-off'), await rigCls());
 
 // 5. The processor — three clicks: heatsink, processor, back
 await click('.cpu-slot');
@@ -261,6 +272,8 @@ check('passport agrees with the schematic',
 const run = s => page.evaluate(cmd => (window.__rig.exec(cmd) || []).map(r => r.t).join('\n'), s);
 check('terminal responds', (await run('help')).includes('ОБОЛОЧКА'), 'help');
 check('dimm prints 24 of 24', (await run('dimm')).includes('24 of 24'), await run('dimm'));
+check('reassembly alone cannot clear a machine check', await page.evaluate(() => lab.hung()), 'MCE');
+await page.evaluate(() => { lab.power(false, 'forced'); lab.power(true); });
 check('nvme lists the installed drives',
   (await run('nvme list')).split('\n').length === spec.bay.filter(b => !b.filler).length, 'nvme');
 const fansOut = await run('fans');
@@ -501,6 +514,8 @@ await click('#svc-switch');
 await page.waitForTimeout(150);
 const stowDur = await page.evaluate(() =>
   getComputedStyle(document.querySelector('.fan .pick-body')).transitionDuration);
+await click('#lid-on');
+check('the cover waits for a returning fan', (await rigCls()).includes('lid-off'), await rigCls());
 check('the units are stowed on the slow curve', stowDur !== clickDur && stowDur === '1.5s',
       clickDur + ' → ' + stowDur);
 await page.waitForTimeout(1800);
@@ -812,16 +827,31 @@ const acProbe = () => {
   // Когда звук запланирован — в секундах от «сейчас». По этому списку
   // проверяется, что сборка звучит в момент посадки, а не старта хода.
   window.__at = [];
+  window.__tones = [];
   window.AudioContext = function () {
     const c = new Real();
     window.__acs.push(c);
+    const osc = c.createOscillator.bind(c);
+    c.createOscillator = function () {
+      const n = osc();
+      const start = n.start.bind(n);
+      n.start = function (...args) {
+        window.__tones.push([n.frequency.value, args[0]]);
+        return start(...args);
+      };
+      return n;
+    };
     const bs = c.createBufferSource.bind(c);
     c.createBufferSource = function () {
       const n = bs();
       const start = n.start.bind(n);
-      n.start = function (when, off) {
-        window.__at.push(when - c.currentTime);
-        return start(when, off);
+      n.start = function (...args) {
+        if (n.loop && n.buffer.duration > 2) window.__rotor = n;
+        if (Number.isFinite(args[0])) window.__at.push({
+          offset: args[1], rate: n.playbackRate.value,
+          at: document.timeline.currentTime + 1000 * (args[0] - c.currentTime + c.baseLatency + (c.outputLatency || 0))
+        });
+        return start(...args);
       };
       return n;
     };
@@ -840,16 +870,22 @@ const pressed = () => p3.evaluate(() => document.getElementById('sfx-btn').getAt
 const soundPref = () => p3.evaluate(() => { try { return localStorage.getItem('sound'); } catch (e) { return null; } });
 check('звука нет, пока его не включили', (await acCount()) === 0 && (await pressed()) === 'false',
       `contexts: ${await acCount()}, pressed: ${await pressed()}`);
-await clickIn(p3, '#sfx-btn');
-await p3.waitForTimeout(200);
+await p3.route('**/mechanics.mp3*', route => route.fulfill({ status: 503 }), { times: 1 });
+const interrupted = p3.waitForResponse(r => r.url().includes('mechanics.mp3') && r.status() === 503);
+await p3.locator('#sfx-btn').click();
+await (await interrupted).finished();
+await p3.waitForFunction(() => window.rigSound.output);
 check('кнопка заводит контекст и запоминает выбор',
       (await acCount()) === 1 && (await pressed()) === 'true' && (await soundPref()) === 'on',
       `contexts: ${await acCount()}, pressed: ${await pressed()}, pref: ${await soundPref()}`);
-await clickIn(p3, '#sfx-btn');
-await p3.waitForTimeout(200);
+await p3.locator('#sfx-btn').click();
+await p3.waitForFunction(() => window.__acs[0].state === 'suspended');
 check('повторное нажатие выключает и второго контекста не заводит',
       (await acCount()) === 1 && (await pressed()) === 'false' && (await soundPref()) === 'off',
       `contexts: ${await acCount()}, pressed: ${await pressed()}, pref: ${await soundPref()}`);
+await p3.locator('#sfx-btn').click();
+await p3.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
+check('enabling again retries a failed recording without a second context', (await acCount()) === 1, await acCount());
 await p3.close();
 
 // 30. Синтез. Проверка выше ничего не говорит о том, что звук вообще
@@ -867,8 +903,8 @@ await p4.addInitScript(acProbe);
 await p4.goto(url, { waitUntil: 'load' });
 await p4.locator('body.view-rig #board').waitFor({ state: 'attached' });
 await p4.waitForTimeout(1200);
-await clickIn(p4, '#sfx-btn');
-await p4.waitForTimeout(400);
+await p4.locator('#sfx-btn').click();
+await p4.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
 const acState = await p4.evaluate(() => window.__acs[0] && window.__acs[0].state);
 check('включённый звук поднимает контекст', acState === 'running', String(acState));
 // Ждём конца первой сборки. Пока она идёт, reassemble() сам себя блокирует, а
@@ -877,10 +913,26 @@ check('включённый звук поднимает контекст', acSta
 await p4.waitForFunction(
   () => !document.getElementById('rig').classList.contains('assembly'),
   null, { timeout: 25000 }).catch(() => {});
-await p4.waitForTimeout(800);
+await p4.waitForTimeout(950);
+check('enabling audio mid-assembly plays the remaining memory and drive contacts',
+      await p4.evaluate(() => [0.2, 0.66].every(offset => window.__at.some(hit => hit.offset === offset))), 'clips');
+const rotorRate = () => p4.evaluate(() => window.__rotor?.playbackRate.value);
+const accelerating = await rotorRate();
+await p4.waitForTimeout(1800);
+const fullSpeed = await rotorRate();
+check('the fan takes more than a second to reach its POST plateau',
+      accelerating > 0 && accelerating < fullSpeed * 0.82 && fullSpeed > 1.4, JSON.stringify({ accelerating, fullSpeed }));
 // Все голоса разом: тумблер, снятие и посадка узла, крышка, писк спикера и
 // целое расписание сборки. Падение внутри любого из них всплывёт в errors.
 await clickIn(p4, '#svc-switch');
+await p4.waitForFunction(() => window.lab.host().rpm < 16000, null, { timeout: 8000 });
+const settling = await p4.evaluate(() => window.lab.host().rpm);
+await clickIn(p4, '.fan');
+await p4.waitForTimeout(600);
+const recovering = await p4.evaluate(() => [window.lab.host().rpm, window.__rotor.playbackRate.value * 12100]);
+check('a missing fan interrupts the POST slowdown in both the sensor and audio',
+      recovering[0] > settling && Math.abs(recovering[0] - recovering[1]) < 500, JSON.stringify({ settling, recovering }));
+await clickIn(p4, '.fan');
 await clickIn(p4, '.unit.pick.bay');
 await p4.waitForTimeout(200);
 await clickIn(p4, '.unit.pick.bay');
@@ -899,25 +951,26 @@ await clickIn(p4, '#power');
 // нечем — этот зазор и есть разгон трения перед ударом.
 await p4.evaluate(() => { window.__at = []; });
 await clickIn(p4, '#assemble-btn');
-await p4.waitForTimeout(500);
+await p4.waitForFunction(() => window.__at.some(hit => hit.offset === 0.66), null, { timeout: 5000 });
 const beat = await p4.evaluate(() => {
-  const land = document.querySelector('.chassis').getAnimations({ subtree: true })
-    .filter(a => String(a.animationName || '').startsWith('seat'))
-    .map(a => {
-      const t = a.effect.getComputedTiming();
-      return ((t.delay || 0) + (t.activeDuration || 0)) / 1000;
-    })
-    .filter(v => isFinite(v) && v > 0);
-  return {
-    n: window.__at.length,
-    sound: window.__at.length ? Math.max(...window.__at) : null,
-    land: land.length ? Math.max(...land) : null,
+  const expected = {
+    seatFan: [0.36, 1.56, 39], seatPsu: [0.78, 2.63, 38], seatDimm: [0.76, 0.2, 13],
+    seatCpu: [0.58, 1.8, 24], heatsink: [0.58, 2.63, 38], seatRiser: [0.96, 1.56, 39], seatBay: [0.82, 1.56, 39],
   };
+  const errors = {};
+  for (const a of document.querySelector('.chassis').getAnimations({ subtree: true })) {
+    if (!a.animationName?.startsWith('seat')) continue;
+    const name = a.effect.target.matches('.heatsink') ? 'heatsink' : a.animationName;
+    const [fraction, offset, peak] = expected[name];
+    const t = a.effect.getComputedTiming();
+    const land = a.startTime + t.delay + fraction * t.activeDuration;
+    const delta = Math.min(...window.__at.filter(hit => hit.offset === offset)
+      .map(hit => Math.abs(hit.at + peak / hit.rate - land)));
+    errors[name] = Math.max(errors[name] || 0, Math.round(delta));
+  }
+  return { errors, ok: Object.keys(expected).every(key => errors[key] < 90) };
 });
-check('звук сборки попадает в посадку, а не в старт хода',
-      beat.n > 0 && beat.land !== null && Math.abs(beat.sound - beat.land) < 0.35,
-      `звуков ${beat.n}, последний ${beat.sound && beat.sound.toFixed(2)}с,` +
-      ` последняя посадка ${beat.land && beat.land.toFixed(2)}с`);
+check('each assembly strike follows first contact, not the end of rebound', beat.ok, JSON.stringify(beat.errors));
 
 await p4.waitForTimeout(2000);
 check('голоса строятся без ошибок', errors.length === errBefore,
@@ -1614,6 +1667,9 @@ await pressPart('.cpu-slot');
 check('the open socket matches the CPU', (await field.locator('#log').textContent()).includes(spec.cpu.socket + ' socket open'), spec.cpu.socket);
 await pressPart('.cpu-slot');
 
+check('a live CPU removal halts execution even after reseating', await field.evaluate(() => lab.hung()) &&
+      (await fieldCmd('ls /dev')).includes('halted'), 'MCE');
+await field.evaluate(() => { lab.power(false, 'forced'); lab.power(true); });
 const disks = spec.bay.filter(b => !b.filler);
 const replacement = disks.find(b => b.bay === 5);
 const smart = await Promise.all(disks.map(b => fieldCmd('nvme smart-log /dev/nvme' + b.bay)));
@@ -1713,7 +1769,7 @@ await backup.locator('[role=status]').filter({ hasText: oldest.sha }).waitFor({ 
 check('J29 loads the first archived SVG', await backup.locator('img').evaluate(el => el.naturalWidth > 0), oldest.sha);
 await field.keyboard.press('Escape');
 check('Escape restores the live board with primary selected', !await backup.count() && await sw('#j29-primary') === 'true' &&
-      (await sample()).temp === idle.temp, 'J29');
+      (await sample()).temp === await field.evaluate(() => Math.round(lab.machine.temp())), 'J29');
 await field.route('**/history/index.json', r => r.fulfill({ status: 404 }));
 await pressPart(uplink);
 await fieldCmd('reboot');
@@ -1741,12 +1797,16 @@ check('mains loss prevents Five Nines despite an earlier drive swap', await fiel
 await pressPart('.psu[data-psu="1"]');
 await pressPart('.psu[data-psu="1"]');
 await fieldCmd('dig bmc.cd93.test');
-check('desktop actions unlock all seven achievements', await field.locator('#scores').textContent() === 'Achievements 7/7',
+const originalBadges = pg => pg.evaluate(() => ['cycle','swap','uptime','logs','dns','jumper','archive'].every(id => localStorage.getItem('cd93.badge.' + id)));
+check('desktop actions unlock the seven original achievements', await originalBadges(field),
       await field.locator('#scores').textContent());
 await field.close();
 
-const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, reducedMotion: 'reduce' });
+const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 mobile.on('pageerror', e => errors.push(String(e)));
+await mobile.addInitScript(acProbe);
+const recordings = [];
+mobile.on('request', req => { if (req.url().includes('mechanics.mp3')) recordings.push(req.url()); });
 await mobile.goto(url);
 const tapPhone = selector => mobile.locator(selector).tap();
 const partButton = name => mobile.locator('#pocket').getByRole('button', { name, exact: true }).tap();
@@ -1756,6 +1816,35 @@ check('the phone shows the chassis and all contacts without desktop resources',
       await mobile.locator('.links a:visible').count() === 6 && !(await rigAssets(mobile)).length &&
       await mobile.locator('#machine svg').isVisible() && await mobile.locator('#machine .activity').count() === 6,
       await rigAssets(mobile));
+check('contact links fit a small phone before service opens', await mobile.evaluate(() =>
+  document.querySelector('.links').getBoundingClientRect().bottom < innerHeight &&
+  document.querySelector('.email a').href === 'mailto:i@cosmdandy.dev' &&
+  document.documentElement.scrollWidth <= innerWidth) && await mobile.locator('#inspect').isHidden(), 'profile');
+await mobile.evaluate(() => { navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); }; });
+await tapPhone('#copy-email');
+check('denied clipboard access leaves a selectable address', await mobile.evaluate(() =>
+  getSelection().toString() === 'i@cosmdandy.dev' && document.getElementById('copy-status').textContent === 'Copy the selected address'), 'copy');
+await mobile.evaluate(() => { delete navigator.clipboard.writeText; });
+await mobile.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+await tapPhone('#copy-email');
+await mobile.getByText('Email copied').waitFor();
+check('the copy button writes just the address', await mobile.evaluate(async () =>
+  await navigator.clipboard.readText() === 'i@cosmdandy.dev'), 'clipboard');
+await mobile.setViewportSize({ width: 640, height: 320 });
+await mobile.locator('#pocket-open').focus();
+await mobile.keyboard.press('Enter');
+check('inspection hides the profile, not the sound switch', await mobile.locator('.links').isHidden() &&
+      await mobile.locator('#sfx-btn').isVisible(), 'service');
+await mobile.keyboard.press('Escape');
+check('returning to the profile keeps focus in the landscape viewport', await mobile.evaluate(() => {
+  const target = document.activeElement, box = target.getBoundingClientRect();
+  return target.id === 'pocket-open' && box.top >= 0 && box.bottom <= innerHeight;
+}), 'focus');
+check('the phone is silent and skips the recording by default', !recordings.length &&
+      await mobile.evaluate(() => !window.__acs.length), recordings);
+await tapPhone('#sfx-btn');
+await mobile.waitForFunction(() => window.rigSound.bank && window.rigSound.output);
+await mobile.setViewportSize({ width: 375, height: 812 });
 await tapPhone('#pocket-tag');
 check('the mobile service tag uses the board serial and BMC MAC',
       (await mobile.locator('#id-strip').innerText()).includes(spec.board.sha) &&
@@ -1765,17 +1854,23 @@ check('turning the chassis stows the tag and exposes the rear', await mobile.loc
       await mobile.locator('#machine .activity').count() === 7, 'rear');
 await tapPhone('#turn');
 await tapPhone('#inspect');
-await partButton('Fans');
+await mobile.selectOption('#component', 'Fans');
 await partButton('Remove fan 1');
 await tapPhone('#pocket-power');
 check('standby stops drive activity', !(await mobile.locator('#machine .activity').count()), 'power');
 await tapPhone('#pocket-power');
+const played = await mobile.evaluate(() => ({ clips: window.__at.length, tones: window.__tones }));
+check('real mobile cues and the achievement play through one context, after POST', recordings.length === 1 &&
+      played.clips >= 4 && played.tones.length === 5 && played.tones[0][0] === 1000 &&
+      played.tones[1][1] > played.tones[0][1] + .13 && await mobile.evaluate(() => window.__acs.length === 1), JSON.stringify(played));
+await tapPhone('#sfx-btn');
+await mobile.waitForFunction(() => window.__acs[0].state === 'suspended');
 await partButton('Insert fan 1');
-check('an intervening shutdown prevents a hot swap', await scores(mobile) === 'Achievements 1/7', await scores(mobile));
+check('an intervening shutdown prevents a hot swap', await mobile.evaluate(() => !!localStorage['cd93.badge.cycle'] && !localStorage['cd93.badge.swap']), await scores(mobile));
 await partButton('Remove fan 1');
 await partButton('Insert fan 1');
-check('fan service can earn Hot Swap by itself', await scores(mobile) === 'Achievements 2/7', await scores(mobile));
-await partButton('Power');
+check('fan service can earn Hot Swap by itself', await mobile.evaluate(() => !!localStorage['cd93.badge.swap'] && !localStorage['cd93.badge.uptime']), await scores(mobile));
+await mobile.selectOption('#component', 'Power');
 await partButton('Remove PSU 2');
 await partButton('Insert PSU 2');
 await tapPhone('#pocket-bmc');
@@ -1784,22 +1879,44 @@ await partButton('Network');
 await partButton('Resolve bmc.cd93.test');
 await tapPhone('#pocket-power');
 await tapPhone('#inspect');
-await partButton('J29');
+await mobile.selectOption('#component', 'J29');
 await partButton('Select backup');
 await tapPhone('#pocket-power');
 await mobile.locator('#first-board p').filter({ hasText: oldest.sha }).waitFor({ timeout: 5000 });
 await tapPhone('#first-board button');
 check('J29 restores primary and all seven achievements are attainable on a phone',
-      (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+      (await mobile.locator('#part-info').textContent()).includes('PRIMARY') && await originalBadges(mobile), await scores(mobile));
+check('mute stops all mobile output', await mobile.evaluate(({ clips, tones }) =>
+  !window.rigSound.output && window.__at.length === clips && window.__tones.length === tones.length, played), 'mute');
+const earnedBefore = await scores(mobile);
+await tapPhone('#sfx-btn');
 await mobile.reload();
+check('a saved preference still waits for interaction', recordings.length === 1 &&
+      await mobile.evaluate(() => !window.__acs.length && localStorage.sound === 'on'), recordings);
 await tapPhone('#scores');
-check('local achievements survive reload', await mobile.locator('#awards .unlocked').count() === 7, await scores(mobile));
+check('local achievements survive reload', await scores(mobile) === earnedBefore && await originalBadges(mobile) &&
+      await mobile.locator('#awards li').count() === 28, await scores(mobile));
 await mobile.keyboard.press('Escape');
+await tapPhone('#turn');
+const resumeBoard = Promise.withResolvers();
+await mobile.route('**/server.js*', async route => { await resumeBoard.promise; await route.continue(); });
+const boardRequest = mobile.waitForRequest('**/server.js*');
 await mobile.setViewportSize({ width: 1200, height: 900 });
+await boardRequest;
+await mobile.setViewportSize({ width: 375, height: 812 });
+await mobile.locator('#pocket').waitFor();
+check('returning before desktop load restores the front panel', await mobile.locator('#pocket-power').isVisible() &&
+      await mobile.locator('#turn').getAttribute('aria-label') === 'Show rear panel', 'rotation');
+await mobile.setViewportSize({ width: 1200, height: 900 });
+resumeBoard.resolve();
 await mobile.locator('body.view-rig #board').waitFor();
-check('the desktop shares progress with the mobile card', await scores(mobile) === 'Achievements 7/7', await scores(mobile));
+check('the desktop shares progress with the mobile card', await scores(mobile) === earnedBefore, await scores(mobile));
 await mobile.close();
 
+for (const width of [320, 1440]) {
+  await testLab(browser, url, width);
+  check('chassis service and recovery at ' + width, true, '');
+}
 const failed = results.filter(r => !r[1]);
 for (const [name, ok, got] of results) console.log(`  ${ok ? '·' : 'BROKEN'} ${name}${ok ? '' : ` → ${got}`}`);
 if (errors.length) console.log(`  ERRORS: ${errors.slice(0, 2).join(' | ')}`);

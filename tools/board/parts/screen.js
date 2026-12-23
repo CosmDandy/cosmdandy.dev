@@ -128,7 +128,7 @@
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
   // она поднята, клавиши принадлежат ей одной.
   document.addEventListener('keydown', function (e) {
-    if (!crtOpen || !wide.matches) return;
+    if (!crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     if (overlay) { handleOverlayKey(e); return; }
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
@@ -148,7 +148,7 @@
   // внутри F1 показывает помощь. F11 — выбор устройства загрузки, как на
   // живой машине, и F12 рядом, потому что половина вендоров вешает его туда.
   document.addEventListener('keydown', function (e) {
-    if (crtOpen || !wide.matches) return;
+    if (crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     // Клавишу, которой экран только что закрыли, второй раз не разбираем.
     // Оба обработчика висят на document в фазе перехвата и получают ОДНО и то
     // же нажатие: Enter на «Yes» в подтверждении закрывает Setup — и тут же
@@ -232,7 +232,11 @@
   // стирает её сама, как только загрузилась.
   let bootNext = null;
 
+  let lastNv = cloneNv(nv);
   function saveNv() {
+    const keys = Object.keys(NV_DEFAULT).filter(k => !k.endsWith('Pw') && JSON.stringify(nv[k]) !== JSON.stringify(lastNv[k]));
+    lastNv = cloneNv(nv);
+    if (keys.length) L.emit('bios', { keys, message: 'BIOS updated: ' + keys.join(', ') });
     try { localStorage.setItem('rig-nv', JSON.stringify(nv)); } catch (e) {}
   }
 
@@ -264,6 +268,7 @@
   // обороты падают вслед за частотой, а не живут отдельной жизнью.
   function fanPolicyEffective(src) {
     const s = src || nv;
+    if (L.discoveries.sample()) return 'Performance';
     return s.power === 'Efficiency' ? fanPolicyIds()[0] : s.fanPolicy;
   }
 
@@ -315,8 +320,8 @@
 
   function bootAvailable(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled';
-    if (key === 'nvme') return drivesIn() > 0 && s.mode !== 'Legacy';
+    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled' && L.net.pxe();
+    if (key === 'nvme') return L.raid.bootable() && s.mode !== 'Legacy';
     // Виртуальный носитель существует всегда — он внутри контроллера, — но
     // грузиться с него можно, только когда к нему что-то подключено. Пустой
     // привод в списке есть, а загрузиться с него нельзя: ровно так и ведёт
@@ -326,8 +331,8 @@
 
   function bootWhyNot(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : 'PXE boot disabled';
-    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : 'no drive in cage';
+    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : s.pxe === 'Disabled' ? 'PXE boot disabled' : 'no network carrier';
+    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : drivesIn() ? 'RAID volume offline' : 'no drive in cage';
     return 'no media attached';
   }
 
@@ -561,8 +566,12 @@
       bootNext = null;
     }
 
+    const training = L.machine.training(desktopHost());
     let bootFailed = false;
-    if (!first) {
+    if (!training.ok) {
+      push('CPU or local memory missing · training failed', 'err', 260, 0x53);
+      bootFailed = true;
+    } else if (!first) {
       // Ни одного устройства: пустая корзина, выключенный сетевой стек, Legacy
       // поверх GPT. Проверка ловила когда-то только последний случай, и машина
       // бодро грузилась с накопителя, которого нет в шасси.
@@ -575,7 +584,9 @@
       push('Booting ' + BOOT_TARGET[first] + ' ...', 'muted', 240, 0xad);
     }
 
-    return { lines: rows, bootFailed: bootFailed };
+    if (training.slow) rows.splice(4, 0, { t: 'Extended memory training', d: 950, code: 0x2b });
+    return { lines: rows, bootFailed, minimal: training.minimal,
+      reason: !training.ok ? 'memory' : !bootFailed ? 'ready' : nv.mode === 'Legacy' ? 'config' : 'storage' };
   }
 
   function crtPostLine(t, c) {
@@ -655,23 +666,30 @@
     disarmWatchdog();
 
     let i = 0;
+    const attempt = postCtl;
     (function step() {
       // The run may have been abandoned mid-flight: clicking the self-test
       // away nulls postCtl while the next line is still on the timer, and a
       // second POST replaces it outright. Either way this chain has nothing
       // left to print — without the guard it read .skip off null and threw.
-      if (!postCtl) return;
+      if (postCtl !== attempt || L.hung() || !state.powered) return;
       if (i >= built.lines.length) {
         postCtl.done = true;
         if (postCtl.f2Pending) { enterSetupFromPost(); return; }
         if (postCtl.bootPending) { postCtl.bootPending = false; openBootMenu(true); return; }
+        const rare = L.discoveries.post();
+        if (rare) line(rare, 'muted');
+        L.emit('post', { ok: !built.bootFailed, minimal: built.minimal, reason: built.reason,
+          message: built.bootFailed ? 'POST failed: ' + built.reason : 'POST complete', level: built.bootFailed ? 'err' : 'ok' });
+        syncLinks();
+        updateFault();
         if (built.bootFailed) {
           postCtl.hung = true;
           if (showScreen && quiet) {          // логотип уезжает: живая машина показывает отказ
             postLog.hidden = false;
             if (postLogo) postLogo.hidden = true;
           }
-          selAdd('No bootable device', 'err');
+          selAdd(built.reason === 'memory' ? 'Memory training failed' : 'No bootable device', 'err');
           armWatchdog();
           if (!showScreen) postCtl = null;   // no screen — nobody to catch F2 anyway
           return;                             // we hang on the screen, like a real machine with no disk
@@ -687,6 +705,7 @@
       }
       const row = built.lines[i++];
       wait(postCtl.skip ? 0 : row.d, function () {
+        if (postCtl !== attempt || L.hung() || !state.powered) return;
         if (row.code !== undefined && row.code !== null) postCode(row.code);
         crtPostLine(row.t, row.c);
         step();
@@ -1405,6 +1424,7 @@
   }
 
   function openSetup() {
+    if (state.powered) labInventory('bios');
     nvDraft = cloneNv(nv);
     editField = null;
     menuPath = [];

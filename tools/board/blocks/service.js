@@ -1,9 +1,9 @@
   const serviceControls = liveBoard.querySelectorAll('.service-control');
-  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly)') && !screenOpen();
+  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly, .opening)') && !screenOpen();
   const serviceSwitch = id => liveBoard.querySelector('#' + id).getAttribute('aria-pressed') === 'true';
 
   function syncServiceControls() {
-    const enabled = rig.matches('.service.lid-off');
+    const enabled = rig.matches('.service.lid-off:not(.opening)');
     for (const control of serviceControls) {
       if (!control.classList.contains('boot-row')) control.tabIndex = enabled ? 0 : -1;
     }

@@ -24,6 +24,8 @@
   // console and the board cannot drift apart. Everything else is derived from
   // the DOM (what is in place right now) and from NVRAM (how it is
   // configured). There must be no literals in the commands.
+  const L = window.lab;
+  let desktopActive = false;
   let HW = {};
   try { HW = JSON.parse(document.getElementById('rig-spec').textContent); } catch (e) {}
 
@@ -52,84 +54,39 @@
   const wait = (ms, fn) => window.setTimeout(fn, reduced ? 0 : ms);
 
   // ── Звук ───────────────────────────────────────────────────────────────
-  // Звук машины синтезируется здесь, а не лежит рядом файлами. Дело не в
-  // экономии байт: щелчок защёлки, трение по направляющим и гул вентилятора —
-  // это шум под огибающей и пара синусов, то есть три-четыре узла Web Audio.
-  // Пачка mp3 к странице, которая вся умещается в один самодостаточный файл,
-  // добавила бы запросы и вопрос о лицензии на каждый чих.
-  //
-  // Голоса собраны не по принципу «на слух приятно», а по тому, что в машине
-  // действительно звучит. Вентилятор даёт лопаточную частоту — лопасти,
-  // помноженные на обороты в секунду, — её гармоники и широкополосный шум
-  // потока. Оба числа приходят из паспорта, поэтому схема гудит на своей ноте:
-  // семь лопастей на 12 100 об/мин — это около 1.4 кГц. Нечётное число
-  // лопастей в rotor.py выбрано затем, чтобы тон не выпирал, — поэтому
-  // тональная часть здесь заметно тише шумовой.
-  //
-  // Звучит машина двумя разными способами, и распоряжаются ими не одинаково.
-  //
-  // Щелчки, удары и писк самотеста звучат всегда: это ответ на то, что человек
-  // только что сделал руками, и до первого его действия их всё равно не будет
-  // — браузер не даёт завести звук без жеста. Гул же идёт сам по себе, пока
-  // курсор на машине, и надоесть способен только он; кнопка распоряжается им
-  // одним и молчит по умолчанию.
-  //
-  // Прежде кнопка держала весь звук, и довод был такой: визитка, которая
-  // начинает щёлкать без спроса, закрывается вкладкой. Довод верен для фона и
-  // неверен для события — щелчок в ответ на собственный щелчок мышью никого не
-  // застаёт врасплох, а вот узел, вынутый в тишине, читается сломанным.
-  //
-  // На prefers-reduced-motion сознательно не смотрим, хотя всё остальное в
-  // этом файле его слушает. Тот флаг про вестибулярный аппарат, а не про уши;
-  // согласие на звук уже дано явным нажатием кнопки, и глушить после него
-  // значило бы ломать то, что человек только что включил.
-  const sfxBtn = document.getElementById('sfx-btn');
-  let audible = false;
-  try { audible = localStorage.getItem('sound') === 'on'; } catch (e) {}
+  const sound = window.rigSound;
+  let ac, bus, noise, rotorLoop;
 
-  // Контекст, шина и шумовой буфер заводятся при включении, а не при загрузке:
-  // до первого жеста браузер всё равно держит контекст в suspended, и заранее
-  // созданный был бы просто висящим узлом.
-  let ac = null;
-  let bus = null;
-  let noise = null;
-
-  function audio() {
-    if (!ac) {
-      ac = window.rigAudioContext ||= new (window.AudioContext || window.webkitAudioContext)();
-      bus = ac.createGain();
-      bus.gain.value = 0.5;
-      bus.connect(ac.destination);
-      // Полсекунды белого шума по кругу: из него сделаны все удары, щелчки,
-      // трение и воздушная часть гула. Второго такого буфера не нужно никому.
-      const n = Math.floor(ac.sampleRate * 0.5);
-      noise = ac.createBuffer(1, n, ac.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-    }
-    return ac.state === 'running' ? Promise.resolve() : ac.resume();
+  function live() {
+    const output = sound.desktop && sound.output;
+    if (!output) return false;
+    ac = output.context;
+    bus = output;
+    return true;
   }
 
-  // Две разные проверки, и разница между ними — это и есть роль кнопки.
-  //
-  // Щелчки, удары и писк самотеста звучат всегда, как только у страницы есть
-  // живой граф: они привязаны к тому, что человек только что сделал руками, и
-  // спрашивать на них разрешения незачем — звук здесь ответ на действие, а не
-  // фон. Кнопка выключает ровно то, что звучит само по себе: гул машины. Он
-  // один способен надоесть, потому что он один не кончается.
-  const live = () => ac && ac.state === 'running';
-  const humLive = () => live() && audible;
+  function fanBuffers() {
+    if (!noise) {
+      noise = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.5), ac.sampleRate);
+      const samples = noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    if (!rotorLoop && sound.bank) {
+      const rate = sound.bank.sampleRate;
+      const start = Math.round(4.5 * rate);
+      const fade = Math.round(.04 * rate);
+      const samples = sound.bank.getChannelData(0);
+      rotorLoop = ac.createBuffer(1, Math.round(2.5 * rate) - fade, rate);
+      const loop = rotorLoop.getChannelData(0);
+      loop.set(samples.subarray(start + fade, start + fade + loop.length));
+      for (let i = 0; i < fade; i++) {
+        const j = loop.length - fade + i;
+        const angle = i / fade * Math.PI / 2;
+        loop[j] = loop[j] * Math.cos(angle) + samples[start + i] * Math.sin(angle);
+      }
+    }
+  }
 
-  // Гул проходит через отдельную ручку, и на время удара она приседает. Так это
-  // и слышно в стойке: щелчок не перекрикивает шум, а пробивает его — шум на
-  // мгновение уходит и возвращается. Ручка нужна своя, отдельно от той, что
-  // поднимает и опускает сам гул: та переписывается при каждом заходе курсора
-  // на машину вместе со всем, что на ней было запланировано.
-  //
-  // Ручка живёт ровно столько же, сколько контекст: выключение звука его
-  // закрывает, и узел от закрытого контекста в новый не подключить. Забыть
-  // обнулить её здесь значило бы, что после выключения и включения звука гул
-  // не возвращается вовсе — проверено на себе.
   let humDuck = null;
   function duckNode() {
     if (!humDuck) {
@@ -149,179 +106,47 @@
     p.linearRampToValueAtTime(1, t + 0.09);
   }
 
-  // Кусок шума, зажатый полосовым фильтром и огибающей. Частота фильтра — это
-  // «из чего сделано»: сталь звенит выше, пластик глуше. Съезд частоты (to)
-  // превращает удар в шорох.
-  function burst(t, freq, dur, gain, q, to) {
-    const src = ac.createBufferSource();
-    src.buffer = noise;
-    src.loop = true;
-    const flt = ac.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.Q.value = q;
-    flt.frequency.setValueAtTime(freq, t);
-    if (to) flt.frequency.exponentialRampToValueAtTime(to, t + dur);
-    const env = ac.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(gain, t + 0.0012);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(flt);
-    flt.connect(env);
-    env.connect(bus);
-    // Каждый раз с другого места буфера: иначе два щелчка подряд слышны как
-    // один и тот же сэмпл, и машина звучит механической игрушкой.
-    src.start(t, Math.random() * 0.4);
-    src.stop(t + dur);
+  function cue(name, t, volume, speed, output) {
+    if (name !== 'guide' && name !== 'withdraw' && name !== 'rail') duck(t);
+    sound.cue(name, t, volume, speed, output);
   }
 
-  // Затухающая мода — то, чем железка звенит после удара. Синус с мгновенным
-  // фронтом и коротким спадом: высота говорит о размере детали, спад — из чего
-  // она сделана.
-  function mode(t, freq, dur, gain) {
-    const o = ac.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(freq, t);
-    const e = ac.createGain();
-    e.gain.setValueAtTime(0.0001, t);
-    e.gain.exponentialRampToValueAtTime(gain, t + 0.0006);
-    e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(e);
-    e.connect(bus);
-    o.start(t);
-    o.stop(t + dur + 0.005);
+  const moving = new WeakMap();
+  function movement(el) {
+    const t = ac.currentTime;
+    const previous = moving.get(el);
+    if (previous) previous.gain.setTargetAtTime(0, t, 0.005);
+    const output = ac.createGain();
+    output.gain.value = rig.classList.contains('zoom') ? 1.15 : 1;
+    output.connect(bus);
+    moving.set(el, output);
+    return (name, delay, volume, speed) => cue(name, t + delay, volume, speed, output);
   }
 
-  // Фронт удара: миллисекунда шума, срезанного снизу. Именно срезанного, а не
-  // зажатого полосой — у настоящего щелчка энергия размазана по всему верху,
-  // полоса же оставляет от неё узкий призвук.
-  //
-  // Длительность — довод, а не константа. Миллисекунды хватает, чтобы ухо
-  // засчитало событие, но не чтобы услышало, из чего оно сделано; защёлке
-  // нужно вдвое больше, удару в упор — ровно столько, сколько было.
-  function front(t, gain, hp, dur) {
-    const d = dur || 0.0010;
-    const src = ac.createBufferSource();
-    src.buffer = noise;
-    src.loop = true;
-    const flt = ac.createBiquadFilter();
-    flt.type = 'highpass';
-    flt.frequency.value = hp;
-    flt.Q.value = 0.7;
-    const env = ac.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(gain, t + 0.0003);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    src.connect(flt);
-    flt.connect(env);
-    env.connect(bus);
-    src.start(t, Math.random() * 0.4);
-    src.stop(t + d + 0.005);
-  }
-
-  // Щелчок защёлки — то самое «чик». Три события подряд в семнадцати
-  // миллисекундах: текстолит скребёт по пластику контакта, собачка срывается с
-  // зуба, собачка бьёт в дно паза.
-  //
-  // Собран он был иначе, куском шума в полосе Q=6 на 3400 Гц, — и не звучал
-  // вовсе. Померено офлайновым рендером: при заявленном усилении 0.46 на выходе
-  // выходило −29.5 дБ по пику и −63.3 по энергии, то есть на двадцать три
-  // децибела ниже гула вентиляторов. Узкая полоса выбрасывает почти всё, что в
-  // шум положили, и остаётся призвук того же тембра, что и сам гул: щелчка не
-  // слышно — слышен шум на его месте.
-  function chk(t, v, freq) {
-    // Разброс высоты на щелчок. Две одинаковые железки не звенят одинаково, а
-    // без разброса пять щелчков подряд слышны как один сэмпл, проигранный пять
-    // раз, — та же беда, ради которой шум берётся с разного места буфера.
-    const j = 1 + (Math.random() - 0.5) * 0.08;
-    const hi = (freq || 4200) * j;
-    // Задир: край платы идёт в пластик разъёма. Восемь миллисекунд сухого шума
-    // с подъёмом полосы — единственная часть щелчка, у которой есть длина, и
-    // ровно она отличает посадку в разъём от щелчка выключателя. Выключателю
-    // тереться нечем: у него контакт мгновенный, и звук из одних фронтов
-    // именно им и слышится.
-    burst(t, 2100, 0.008, 0.30 * v, 1.1, 3400);
-    // Дальше два удара подряд: собачка срывается с зуба, пружина её бросает, и
-    // через семь миллисекунд она бьёт в дно паза. Ухо не считает их за два
-    // события — слышен один звук, но звук с характером, тот самый, по которому
-    // понятно, что деталь вошла, а не просто доехала.
-    front(t + 0.0020, 1.0 * v, 3400, 0.0030);
-    mode(t + 0.0022, hi, 0.004, 0.20 * v);
-    // Звон стали шумом, а не синусом. Синус на этом месте поёт, и щелчок из
-    // трёх поющих синусов читается сигналом прибора; шум под тем же Q звенит
-    // так же высоко, но сухо — и это и есть та жёсткость, за которой сюда
-    // лезли. Синусы оставлены слабыми: без них у звука пропадает высота, и
-    // становится непонятно, какого размера деталь щёлкнула.
-    burst(t + 0.0024, hi * 1.35, 0.006, 0.34 * v, 2.6);
-    front(t + 0.0090, 0.62 * v, 4800, 0.0018);
-    mode(t + 0.0092, hi * 1.31, 0.003, 0.12 * v);
-    burst(t + 0.0094, hi * 0.86, 0.007, 0.22 * v, 3.0);
-    // Отзвук — короткий и высокий. Прежний был на 780 Гц и держался двадцать
-    // миллисекунд: ровно та глухая доводка, из-за которой защёлка звучала
-    // «тук». У пластины толщиной в миллиметр отзвук в этой полосе и не живёт.
-    mode(t + 0.0030, 1720 * j, 0.009, 0.05 * v);
-    duck(t);
-  }
-
-  // Узел дошёл до разъёма. Масса, остановившаяся о упор: две низкие моды —
-  // корпус и шасси под ним — и короткий фронт.
-  // Собран так же, как щелчок, и по той же причине: полоса шума на 235 Гц
-  // отдавала −31.6 дБ по пику при заявленных 0.30.
-  function thud(t, v) {
-    // Втрое короче и втрое тише прежнего. Масса, дошедшая до упора, слышна —
-    // но приходит она за десять миллисекунд до защёлки, и низ на 132 Гц,
-    // тянувшийся десятую долю секунды, накрывал щелчок собой: событие было, а
-    // «чк» из-под него не выходило. Здесь удар только подпирает щелчок снизу.
-    mode(t, 132, 0.038, 0.13 * v);
-    mode(t, 198, 0.026, 0.07 * v);
-    front(t, 0.12 * v, 1800);
-    duck(t);
-  }
-
-  // Спикер на плате и есть генератор прямоугольника — ничего сложнее там нет.
-  function tone(t, freq, dur, gain) {
-    const osc = ac.createOscillator();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(freq, t);
-    const env = ac.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(gain, t + 0.004);
-    env.gain.setValueAtTime(gain, t + dur - 0.02);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(env);
-    env.connect(bus);
-    osc.start(t);
-    osc.stop(t + dur);
+  function sfxLid(opening) {
+    if (!live()) return;
+    const play = movement(rig);
+    if (reduced) {
+      play(opening ? 'panel' : 'rattle', 0, 0.55);
+      if (!opening) play('lever', 0.06, 0.45, 1.1);
+    } else if (opening) {
+      play('panel', 0, 0.46);
+      play('rail', rig.matches('.assembly') ? 0.1 : 0.38, 0.18, 1.15);
+      play('touch', rig.matches('.assembly') ? 0.38 : 0.68, 0.23, 1.08);
+    } else {
+      play('rail', 0.99, 0.18, 0.93);
+      play('rattle', 1.54, 0.34);
+      play('lever', 2.1, 0.45, 1.1);
+    }
   }
 
   const VOICE = {
-    // Тумблер: пружина отпускает, следом смыкается контакт.
-    click: function (t, v) {
-      chk(t, 0.8 * v, 2500);
-      // Возврат пружины — второй, глуше и тише: контакт уже сомкнулся.
-      front(t + 0.028, 0.22 * v, 1200);
-      mode(t + 0.0284, 1450, 0.012, 0.10 * v);
-    },
-    chk: function (t, v) { chk(t, v); },
-    // Крышка: длинный ход стали по стали и удар в упор.
-    lid: function (t, v) {
-      burst(t, 900, 0.30, 0.10 * v, 0.5, 260);
-      mode(t + 0.28, 176, 0.11, 0.26 * v);
-      front(t + 0.28, 0.16 * v, 1200);
-      duck(t + 0.28);
-    },
-    // Момент посадки при сборке: t — это когда узел ДОШЁЛ. Удар и защёлка,
-    // больше ничего. Хода до этого не слышно вовсе — по направляющим деталь
-    // едет молча, и это не упрощение: то, что здесь звучало трением, звучало
-    // ворохом ткани и мешало единственному, ради чего звук тут есть.
-    seat: function (t, v) {
-      thud(t, 0.55 * v);
-      chk(t + 0.010, 0.95 * v, 4000);
-    },
+    click: function (t, v) { cue('button', t, 0.72 * v); },
     // Тот самый POST-beep: один короткий писк, когда машина пошла. Тихая
     // загрузка его глушит — за тем её в BIOS и включают.
     beep: function (t, v) {
       if (rig.classList.contains('nv-quiet')) return;
-      tone(t, 1000, 0.13, 0.10 * v);
+      sound.beep(t, v);
     },
   };
 
@@ -367,14 +192,22 @@
   // Перелёт после неё есть у всех этих кривых, и он не ошибка, а отдача: узел
   // дошёл, стукнул и осел. Стучит он в первой точке, а не в последней.
   function arrival(ease) {
+    const glide = /^cubic-bezier\(([\d.]+), 1, ([\d.]+), 1\)$/.exec(ease);
+    if (glide) {
+      const u = Math.cbrt(0.02), t = 1 - u;
+      return 3 * u * t * (u * Number(glide[1]) + t * Number(glide[2])) + t ** 3;
+    }
     const m = /^linear\((.*)\)$/.exec(ease || '');
     if (!m) return 1;   // cubic-bezier и прочие подходят к единице только в конце
     const stops = commas(m[1]);
+    let last = 0, from = 0;
     for (let i = 0; i < stops.length; i++) {
       const part = stops[i].split(/\s+/);
       const v = parseFloat(part[0]);
       const at = part.length > 1 ? parseFloat(part[1]) / 100 : (i ? 1 : 0);
-      if (isFinite(v) && isFinite(at) && v >= 1) return at;
+      if (v >= 1) return from + (at - from) * (1 - last) / (v - last);
+      last = v;
+      from = at;
     }
     return 1;
   }
@@ -407,6 +240,7 @@
     let dur = 0;
     let seat = 0;
     el.getAnimations({ subtree: true }).forEach(function (a) {
+      if (a.transitionProperty !== 'transform') return;
       const t = a.effect && a.effect.getComputedTiming();
       if (!t) return;
       const delay = (t.delay || 0) / 1000;
@@ -420,25 +254,70 @@
     return seat;
   }
 
-  // Узел поехал. Наружу защёлка отпускает первой, и слышно её сразу; внутрь —
-  // в конце хода, у самого разъёма. Между этими двумя точками не звучит
-  // ничего: по направляющим деталь едет молча.
+  function memoryClips(play, at, speed) {
+    play('tabA', at, 0.82, speed);
+    play('tabB', at + 0.048, 0.78, speed * 0.97);
+  }
+
   function sfxMove(el, dir) {
     if (!live()) return;
-    window.requestAnimationFrame(function () {
-      if (!live()) return;
-      const t = ac.currentTime + 0.004;
-      if (dir === 'out') {
-        chk(t, 0.95, 4400);
+    const play = movement(el);
+    const out = dir === 'out';
+    if (dir === 'release') {
+      play('release', 0, 0.49);
+      return play('clip', reduced ? 0 : 0.13, 0.35, 0.93);
+    }
+    if (dir === 'latch') return play('latch', reduced ? 0 : 0.13, 0.76);
+    if (el.matches('.cpu-slot')) {
+      if (dir === 'open') return play('lever', 0, 0.22, 1.16);
+      if (out) return play('touch', 0, 0.31, 0.85);
+      const seat = reduced ? 0 : travel(el);
+      play('lever', seat * 0.82, 0.21, 1.1);
+      return play('stop', seat, 0.33, 1.14);
+    }
+    if (el.matches('.dimm')) {
+      const snap = out ? 0.17 : travel(el.querySelector('.latch-r'));
+      return memoryClips(play, reduced ? 0 : snap, out ? 1.04 : 0.94);
+    }
+    const seat = out || reduced ? 0 : travel(el);
+    if (el.matches('.psu')) {
+      if (out) {
+        play('lever', 0, 0.62, 0.88);
+        if (!reduced) play('rail', 0.095, 0.23, 1.2);
       } else {
-        // Удар и защёлка на десять миллисекунд врозь — столько и есть между
-        // «дошло» и «встало» у живого узла. Громкости разведены нарочно: за
-        // событие здесь отвечает щелчок, удар под ним только держит массу.
-        const seat = travel(el) || 0.9;
-        thud(t + seat, 0.5);
-        chk(t + seat + 0.010, 1, 4000);
+        if (seat > 0.55) {
+          play('rail', 0, 0.18, 1.26);
+          play('touch', seat * 0.74, 0.24, 0.85);
+        }
+        play('stop', seat, 0.54);
+        play('lever', seat + 0.055, 0.42, 0.96);
       }
-    });
+    } else if (el.matches('.bay, .blank')) {
+      const loaded = el.matches('.bay');
+      if (out) {
+        if (loaded) play('socket', 0, 0.28, 1.11);
+        if (!reduced) play('withdraw', 0.37, loaded ? 0.25 : 0.18, 1.08);
+      } else {
+        if (seat > 0.6) {
+          play('guide', 0, loaded ? 0.23 : 0.17, 1.07);
+          play('touch', seat - 0.16, 0.18, 1.18);
+        }
+        play(loaded ? 'socket' : 'clip', seat, loaded ? 0.46 : 0.32);
+      }
+    } else if (el.matches('.fan')) {
+      if (out) {
+        play('clip', 0, 0.49, 1.13);
+        play('socket', reduced ? 0 : 0.22, 0.29, 1.23);
+      } else {
+        play('socket', seat, 0.39, 1.1);
+        play('clip', seat + 0.037, 0.43);
+      }
+    } else if (out) {
+      play('release', 0, 0.6, 0.9);
+    } else {
+      play('socket', seat, 0.48);
+      play('tabB', seat + 0.045, 0.62);
+    }
   }
 
   // ── Гул машины ─────────────────────────────────────────────────────────
@@ -448,33 +327,17 @@
   // ни одной — выключили машину, вынули все модули, обесточили оба ввода — и
   // тишина; это и есть разница между «страницей со звуком» и машиной.
   let fan = null;
-  let overRig = false;
+  const fanStage = chassis.closest('.stage');
+  const fanModules = chassis.querySelectorAll('.fan');
+  let fanPowered = null;
+  let blastTimer;
 
   // Громкость гула одним числом на весь голос: баланс между рокотом, потоком и
   // тоном выставлен внутри графа, а это ручка «насколько машина далеко». Гул —
   // фон, а не событие: он звучит всё время, пока курсор на машине, и ошибка в
   // громкости здесь утомляет сильнее, чем где-либо ещё.
   const HUM_LEVEL = 0.65;
-  // Четыре времени, и все четыре — разные события.
-  //
-  // Курсор зашёл на машину и ушёл с неё: гул проявляется и тает, машина при
-  // этом никуда не девалась — изменилось только то, смотрят на неё или нет.
-  //
-  // Стена тронулась: раскручивается, и это уже механика — крыльчатке нужны
-  // секунды, чтобы выйти на обороты.
-  //
-  // Стена встала: обрыв. Выбега здесь нет, и не потому, что его лень
-  // изображать: встать она может тремя способами, и ни один из них не
-  // докручивается. Модуль вынули — он уехал из корпуса вместе с рукой; машину
-  // выключили — сорокамиллиметровая крыльчатка на двенадцати тысячах несёт
-  // столько инерции, что выпадает из слышимости за доли секунды; питание
-  // потеряли — крутиться стало не от чего. Полторы десятых секунды здесь не
-  // затухание, а защита от щелчка: ручка, брошенная в ноль разом, щёлкает
-  // сама.
-  const HUM_IN = 0.55;
-  const HUM_OUT = 0.32;
-  const SPIN_UP = 2.0;
-  const HUM_CUT = 0.15;
+  const HUM_OUT = 0.42;
 
   // Сколько сейчас оборотов — спрашиваем у самой крыльчатки, а не у паспорта.
   // Период вращения задан на схеме и меняется от двух вещей: профиля питания в
@@ -484,25 +347,27 @@
   // Номинальный период берётся из SPIN_NOM в screen.js: он читает его из
   // стилей, где период и задан. Литерал здесь дублировал бы --spin из base.css
   // и разошёлся бы с ним при первой же правке.
-  function fanRpm() {
-    const spec = HW.fan || {};
-    const nom = spec.rpm_nom || 0;
-    const blade = chassis.querySelector('.fan-blades:not(.aux)');
-    if (!blade) return nom;
+  function fanRpm(count) {
+    const spec = HW.fan;
+    if (!fanPowered || !count) return 0;
+    if (blastTimer || count < fanModules.length) return spec.rpm_max;
+    if (!liveBoard.isConnected) return thermalRpm(fanTargetRpm());
+    const blade = liveBoard.querySelector('.fan:not(.pulled) .fan-blades');
     const d = parseFloat(getComputedStyle(blade).animationDuration);
-    if (!isFinite(d) || d <= 0) return nom;
-    return nom * (SPIN_NOM / d) * fanRate;
-  }
-
-  function bladePass() {
-    const spec = HW.fan || {};
-    return (spec.blades || 0) * fanRpm() / 60;
+    return thermalRpm(d > 0 ? Math.min(spec.rpm_max, spec.rpm_nom * SPIN_NOM / d) : fanBaseRpm());
   }
 
   function fanNodes() {
     const g = ac.createGain();
     g.gain.value = 0;
     g.connect(duckNode());
+    const motor = ac.createGain();
+    motor.gain.value = 0;
+    const cover = ac.createBiquadFilter();
+    cover.type = 'highshelf';
+    cover.frequency.value = 1400;
+    motor.connect(cover);
+    cover.connect(g);
 
     // Шум раскладывается надвое. Прежде это была одна полоса Q=0.5 на 640 Гц —
     // сплошная середина, от которой ухо устаёт за полминуты. Настоящая машина в
@@ -523,7 +388,7 @@
     lowGain.gain.value = 0.135;
     src.connect(low);
     low.connect(lowGain);
-    lowGain.connect(g);
+    lowGain.connect(motor);
 
     const air = ac.createBiquadFilter();
     air.type = 'bandpass';
@@ -538,7 +403,7 @@
     src.connect(air);
     air.connect(tilt);
     tilt.connect(airGain);
-    airGain.connect(g);
+    airGain.connect(motor);
     src.start();
 
     // Лопаточная частота и вторая гармоника — но не одной парой, а четырьмя
@@ -546,18 +411,18 @@
     // биения между ними — это и есть разница между живой стеной вентиляторов и
     // синтезатором. Выше второй гармоники не берём: третья уходит за четыре
     // килогерца и читается писком.
-    const bpf = bladePass();
+    const bpf = HW.fan.blades * HW.fan.rpm_max / 60;
     const tones = [];
     if (bpf > 0 && bpf < 8000) {
       [-0.014, -0.005, 0.006, 0.015].forEach(function (detune, i) {
-        [[1, 0.012], [2, 0.005]].forEach(function (h) {
+        [[1, 0.004], [2, 0.001]].forEach(function (h) {
           const o = ac.createOscillator();
           o.type = 'sine';
-          o.frequency.value = bpf * h[0] * (1 + detune);
+          o.frequency.value = bpf * 0.1 * h[0] * (1 + detune);
           const og = ac.createGain();
           og.gain.value = h[1];
           o.connect(og);
-          og.connect(g);
+          og.connect(motor);
           o.start(ac.currentTime + i * 0.01);
           tones.push({ osc: o, mul: h[0] * (1 + detune) });
         });
@@ -580,66 +445,59 @@
       coil.push({ osc: o, gain: og, peak: h[1] });
     });
 
-    return { gain: g, src: src, tones: tones, coil: coil };
+    return { gain: g, src, tones, coil, motor, cover, low, air, tilt };
   }
 
-  // Обороты изменились — тон едет за ними, и едет плавно: вентилятор не
-  // переключает скорость скачком, ему нужна пара секунд.
-  // Та же осторожность, что и с громкостью: обороты, которые не менялись, не
-  // повод заново вести тон к той же ноте — подъём при раскрутке от этого
-  // обрывался на первом же классе, приехавшем следом.
-  let humBpf = 0;
-
-  function humTune(started) {
-    if (!fan) return;
-    const bpf = bladePass();
-    if (!(bpf > 0 && bpf < 8000)) return;
-    if (bpf === humBpf && !started) return;
-    humBpf = bpf;
+  function fanRamp(p, target, seconds, pitch, from = p.value) {
     const t = ac.currentTime;
-    fan.tones.forEach(function (v) {
-      const p = v.osc.frequency;
-      const target = Math.max(1, bpf * v.mul);
-      p.cancelScheduledValues(t);
-      // Машина только пошла — стена начинает с четверти оборотов, и тон ползёт
-      // вверх вместе с ними. Без этого раскрутка слышна одним нарастанием
-      // громкости, то есть не раскруткой, а прибавленным звуком: у настоящей
-      // стены сначала меняется высота, а громкость идёт за ней.
-      p.setValueAtTime(started ? Math.max(1, target * 0.22) : Math.max(1, p.value), t);
-      p.exponentialRampToValueAtTime(target, t + (started ? SPIN_UP : 1.6));
-    });
-    const whine = rig.classList.contains('nv-cst-off') && !rig.classList.contains('nv-eff');
-    fan.coil.forEach(function (v) {
-      const p = v.gain.gain;
-      p.cancelScheduledValues(t);
-      p.setValueAtTime(p.value, t);
-      p.linearRampToValueAtTime(whine ? v.peak : 0, t + 1.2);
-    });
+    p.cancelScheduledValues(t);
+    p.setValueAtTime(from, t);
+    if (pitch) p.exponentialRampToValueAtTime(target, t + seconds);
+    else p.linearRampToValueAtTime(target, t + seconds);
   }
 
-
-  // Насколько громко машине гудеть. Считаем не по паспорту, а по самой схеме:
-  // сколько крыльчаток стены сейчас крутится. Одним этим счётом закрываются
-  // все поводы замолчать разом — вынули вентилятор, вынули все, обесточили
-  // машину, выключили её кнопкой, накрыли экраном самотеста. Ни один из них не
-  // пришлось перечислять, и придумать новый, о котором звук не узнает, теперь
-  // тоже нельзя: пауза у крыльчатки и тишина в динамике — одно и то же
-  // событие.
-  //
-  // Крыльчатка блока питания в счёт не идёт. Голос собран из лопаточной
-  // частоты стены и её же потока; блок питания крутит свою вдвое медленнее, на
-  // дежурке, и своего голоса у неё тут нет.
-  //
-  // Корень, а не доля: шум складывается мощностями, и вдвое меньше источников
-  // — это на три децибела тише, а не вдвое.
-  function loudness() {
-    let all = 0;
-    let spun = 0;
-    chassis.querySelectorAll('.fan-blades:not(.aux)').forEach(function (b) {
-      all++;
-      if (getComputedStyle(b).animationPlayState === 'running') spun++;
-    });
-    return all ? Math.sqrt(spun / all) : 0;
+  function humTune(rpm, count) {
+    const speed = rpm / HW.fan.rpm_max;
+    const bpf = Math.max(65, rpm * HW.fan.blades / 60);
+    const nominal = HW.fan.rpm_nom * HW.fan.blades / 60;
+    const joining = rotorLoop && !fan.loop && fan.tones.length;
+    if (joining) {
+      const tone = fan.tones[0];
+      const mix = ac.createGain();
+      mix.gain.value = 0;
+      mix.connect(fan.motor);
+      fan.loop = ac.createBufferSource();
+      fan.loop.buffer = rotorLoop;
+      fan.loop.loop = true;
+      fan.loop.playbackRate.value = tone.osc.frequency.value / (tone.mul * nominal);
+      fan.loop.connect(mix);
+      fan.loop.start();
+      fanRamp(mix.gain, 0.31, 0.32);
+    }
+    const changed = rpm !== fan.rpm;
+    const start = changed && fanMotion && rpm && !fan.rpm ? fanRpmNow() : 0;
+    if (changed) {
+      let seconds = fan.rpm == null ? 0.02 : 1.6;
+      if (fanMotion) seconds = Math.max(0.02, fanMotion.seconds - (performance.now() - fanMotion.at) / 1000);
+      if (!count) seconds = 0.15;
+      fan.tunedAt = ac.currentTime + seconds;
+      fan.tones.forEach(function (v) {
+        fanRamp(v.osc.frequency, bpf * v.mul, seconds, true, start ? start * HW.fan.blades / 60 * v.mul : undefined);
+      });
+      fanRamp(fan.air.frequency, 160 + 540 * speed, seconds);
+      fanRamp(fan.tilt.frequency, 600 + 1450 * speed, seconds);
+      fanRamp(fan.motor.gain, Math.pow(speed, 1.25), seconds);
+      fan.rpm = rpm;
+    }
+    if (fan.loop && (changed || joining)) {
+      fanRamp(fan.loop.playbackRate, bpf / nominal, Math.max(0.01, fan.tunedAt - ac.currentTime), true,
+              start ? start / HW.fan.rpm_nom : undefined);
+    }
+    const whine = rpm > 0 && rig.classList.contains('nv-cst-off') && !rig.classList.contains('nv-eff');
+    if (whine !== fan.whine) {
+      fan.coil.forEach(function (v) { fanRamp(v.gain.gain, whine ? v.peak : 0, whine ? 1.2 : 0.15); });
+      fan.whine = whine;
+    }
   }
 
   // Куда ручка уже едет. Нужно, чтобы не переписывать расписание ради той же
@@ -648,62 +506,48 @@
   // своё короткое время. Двухсекундная раскрутка, начавшись, укорачивалась
   // следующим же классом до полусекунды: замерено, до неё доживало семьсот
   // миллисекунд из двух тысяч.
-  let humTarget = null;
-
   function humLevel(level, ramp) {
-    if (!humLive()) return;
-    if (!fan) fan = fanNodes();
-    if (level === humTarget && !ramp) return;
-    humTarget = level;
-    const t = ac.currentTime;
-    const p = fan.gain.gain;
-    const was = p.value;
-    p.cancelScheduledValues(t);
-    p.setValueAtTime(was, t);
-    p.linearRampToValueAtTime(level, t + (ramp || (level > was ? HUM_IN : HUM_OUT)));
+    if (!fan || level === fan.level) return;
+    fan.level = level;
+    fanRamp(fan.gain.gain, level, ramp);
   }
 
-  // Состояние решается в одном месте: гудит, только если указатель на машине И
-  // машине есть чем гудеть. Иначе выключение при наведённой мыши оставляло бы
-  // гул висеть, а включение при ней же — молчать до следующего движения.
-  //
-  // Раскруткой считается не нажатие кнопки питания, а то, что стена тронулась.
-  // Это не одно и то же: пока идёт самотест, экран накрывает машину и
-  // крыльчатки стоят на паузе — по кнопке машина уже включена, а вертеться
-  // начинает секундой позже, когда экран уходит. Считать от кнопки значило бы
-  // раскрутить звук в тишине под экраном и выдать готовый гул ровно в тот
-  // момент, когда стена только трогается.
-  //
-  // Разведено это тем, что счёт крыльчаток про машину, а курсор — про зрителя:
-  // подойти к работающей машине не значит её запустить.
-  let spinning = 0;
-  // До какого времени стена ещё набирает обороты. Раскрутка — свойство машины,
-  // а не зрителя, и по её расписанию идёт вход в гул, кто бы когда ни подошёл:
-  // попал на середину разгона — слышно середину разгона.
-  //
-  // Врозь это разъезжается на самотесте, и разъезжалось: экран накрывает
-  // машину, курсор формально уходит с неё, стена под экраном трогается — и
-  // двухсекундная раскрутка доставалась нулевой громкости. Зрителю, которому
-  // экран вернул машину через четверть секунды, оставался обычный вход за
-  // полсекунды. Замерено по расписанию самой ручки: 0.65 за 2000 мс в пустоту,
-  // следом 0.65 за 550 мс в уши.
-  let spinUpUntil = 0;
-
   function humCheck() {
-    const now = loudness();
-    const started = now > 0 && spinning === 0;
-    const stopped = now === 0 && spinning > 0;
-    spinning = now;
-    const at = ac ? ac.currentTime : 0;
-    if (started) spinUpUntil = at + SPIN_UP;
-    // Стена встала посреди разгона — разгона больше нет. Иначе остаток от него
-    // растягивал бы обрыв на секунды: гул продолжал бы тянуться там, где
-    // крутиться уже нечему.
-    if (stopped) spinUpUntil = 0;
-    const left = spinUpUntil - at;
-    humLevel(overRig ? HUM_LEVEL * now : 0,
-             stopped ? HUM_CUT : (left > HUM_IN ? left : 0));
-    humTune(started);
+    const powered = rig.matches('.on:not(.blackout)');
+    const started = powered && fanPowered === false;
+    if (powered !== fanPowered) {
+      const stopped = !powered && fanPowered === true;
+      const previous = fanRpmNow();
+      fanPowered = powered;
+      window.clearTimeout(blastTimer);
+      blastTimer = started ? window.setTimeout(function () {
+        blastTimer = null;
+        moveFans(HW.fan.rpm_max, thermalRpm(fanBaseRpm()), 2.2);
+        humCheck();
+      }, 5400) : null;
+      if (started) moveFans(fanMotion ? previous : HW.fan.rpm_max * 0.1, HW.fan.rpm_max, 2.3);
+      if (stopped) moveFans(previous, 65 * 60 / HW.fan.blades, 2.55);
+    }
+    if (powered && fanMotion && !blastTimer && fanMotion.base !== fanBaseRpm()) {
+      moveFans(fanRpmNow(), thermalRpm(fanBaseRpm()), 1.6);
+    }
+    if (blastTimer && !fanMotion && !reduced) updateFanSpeed(nv, true);
+    if (!live() || !HW.fan || !fanModules.length) return;
+    if (!fan && !powered) return;
+    fanBuffers();
+    if (!fan) fan = fanNodes();
+    const count = liveBoard.querySelectorAll('.fan:not(.pulled)').length;
+    humTune(fanRpm(count), count);
+    const near = rig.matches('.zoom') && liveBoard.querySelector('.fan:not(.pulled):hover');
+    const open = rig.matches('.lid-off');
+    const shelf = (open ? -0.5 : -6) + (near ? 1.5 : 0);
+    if (shelf !== fan.shelf) {
+      fanRamp(fan.low.Q, open ? 0.7 : 1.6, 0.35);
+      fanRamp(fan.cover.gain, shelf, 0.35);
+      fan.shelf = shelf;
+    }
+    const level = onScreen && fanStage.matches(':hover') && count ? HUM_LEVEL * Math.sqrt(count / fanModules.length) : 0;
+    humLevel(level, level ? 0.45 : HUM_OUT);
   }
 
   // Пересчёт стоит денег: он спрашивает у браузера состояние каждой крыльчатки,
@@ -715,38 +559,29 @@
   function humSoon() {
     if (humPending) return;
     humPending = true;
-    window.requestAnimationFrame(function () { humPending = false; humCheck(); });
+    window.requestAnimationFrame(function () { humPending = false; humCheck(); sfxAssembly(); });
   }
 
   function dropFan() {
     if (!fan) return;
     try {
       fan.src.stop();
+      if (fan.loop) fan.loop.stop();
       fan.tones.forEach(function (v) { v.osc.stop(); });
       fan.coil.forEach(function (v) { v.osc.stop(); });
     } catch (e) { /* контекст уже закрыт */ }
     fan = null;
-    humTarget = null;
-    humBpf = 0;
   }
 
-  chassis.addEventListener('mouseenter', function () { overRig = true; humCheck(); });
-  chassis.addEventListener('mouseleave', function () { overRig = false; humCheck(); });
-
-  // Настройки BIOS и вынутые узлы меняют обороты через классы на схеме, а не
-  // зовут звук напрямую: прошивка про звук не знает и знать не должна. Поэтому
-  // слушаем сами классы — так же, как их слушают стили.
-  //
-  // Слушает это humCheck, а не один humTune. Раньше по классам ехала только
-  // высота тона, а громкость решалась при входе курсора на машину и больше не
-  // пересматривалась — поэтому вынутые до последнего вентиляторы и оба
-  // вынутых блока питания оставляли гул висеть: обороты честно уезжали в ноль,
-  // а гудеть при этом было уже нечему и некому.
-  new MutationObserver(humSoon).observe(rig, { attributes: true, attributeFilter: ['class'] });
-  // Щелчок по узлу классы на самой схеме не трогает — вынутым помечается сам
-  // узел. Поэтому пересчёт ещё и здесь, через кадр: к тому моменту класс
-  // .pulled уже стоит и крыльчатка уже встала.
-  chassis.addEventListener('click', function () { window.setTimeout(humSoon, 60); });
+  fanStage.addEventListener('mouseenter', humSoon);
+  fanStage.addEventListener('mouseleave', humSoon);
+  const fanObserver = new MutationObserver(humSoon);
+  fanObserver.observe(rig, { attributeFilter: ['class', 'style'] });
+  fanModules.forEach(function (module) {
+    fanObserver.observe(module, { attributeFilter: ['class'] });
+    module.addEventListener('mouseenter', humSoon);
+    module.addEventListener('mouseleave', humSoon);
+  });
 
   // Сборка звучит по тем же анимациям, по которым идёт, — и звучит в момент
   // посадки, а не в момент старта. Прежде здесь брался --seat, то есть
@@ -756,89 +591,70 @@
   // Сроки не переписываются сюда числами: у каждой анимации спрашиваются её
   // собственные задержка и длительность. Узлы, садящиеся в один момент,
   // сливаются в один удар погромче — иначе это слышно как треск, а не сборка.
+  let assemblyMix;
   function sfxAssembly() {
-    if (!live()) return;
-    window.requestAnimationFrame(function () {
-      if (!live()) return;
-      const at = new Map();
-      chassis.getAnimations({ subtree: true }).forEach(function (a) {
-        if (String(a.animationName || '').indexOf('seat') !== 0) return;
-        const t = a.effect && a.effect.getComputedTiming();
-        if (!t) return;
-        const land = ((t.delay || 0) + (t.activeDuration || 0)) / 1000;
-        if (!isFinite(land)) return;
-        const key = Math.round(land * 20) / 20;
-        at.set(key, (at.get(key) || 0) + 1);
-      });
-      const t0 = ac.currentTime + 0.02;
-      at.forEach(function (n, land) {
-        VOICE.seat(t0 + land, Math.min(1, 0.5 + n * 0.1));
-      });
-    });
-  }
-
-  // Ушли со вкладки — замолкаем вместе с анимациями. Расписание сборки к тому
-  // моменту уже роздано планировщику, и без этого оно доигрывало бы в фоне,
-  // где сама машина стоит на паузе (.dormant).
-  document.addEventListener('visibilitychange', function () {
-    if (!ac) return;
-    if (document.hidden) ac.suspend().catch(function () {});
-    else ac.resume().catch(function () {});
-  });
-
-  // Иконка и подпись говорят, что сейчас, а не что будет по нажатию — так же
-  // ведёт себя переключатель темы, и разнобой здесь читался бы как ошибка.
-  // Названо ровно то, чем кнопка распоряжается: гул. Щелчки узлов ей не
-  // подчиняются, и подпись «звук выключен» над щёлкающей машиной читалась бы
-  // поломкой.
-  function labelSound(on) {
-    const text = on ? 'Гул машины включён, выключить' : 'Гул машины выключен, включить';
-    sfxBtn.setAttribute('aria-pressed', String(on));
-    sfxBtn.setAttribute('aria-label', text);
-    sfxBtn.setAttribute('title', text);
-  }
-
-  function setSound(on) {
-    audible = on;
-    try { localStorage.setItem('sound', on ? 'on' : 'off'); } catch (e) {}
-    labelSound(on);
-    // Контекст больше не закрывается вместе с гулом. Закрывать его было верно,
-    // пока кнопка распоряжалась всем звуком: молчащая страница не должна
-    // держать звуковое устройство и значок на вкладке. Теперь она не молчит —
-    // щелчки узлов остаются, — и закрытый контекст означал бы, что первый же
-    // щелчок после выключения гула поднимает граф заново.
-    //
-    // Крыльчатку при этом убираем: она единственная звучит непрерывно, и
-    // оставленный на нуле генератор — это работа впустую до конца сессии.
-    if (!on) {
-      humLevel(0, HUM_OUT);
-      // Полсекунды — это спад громкости. Успели передумать за них — крыльчатку
-      // не трогаем, иначе её снесло бы уже после того, как она заведена заново.
-      window.setTimeout(function () { if (!audible) dropFan(); }, 500);
+    if (!rig.matches('.assembly.lid-off:not(.opening, .dormant)') || !live() || !sound.bank) {
+      if (assemblyMix) assemblyMix.disconnect();
+      assemblyMix = null;
       return;
     }
-    // Щелчок самой кнопки и есть подтверждение, что звук поехал: нажатие,
-    // после которого ничего не слышно, ничем не отличается от сломанного.
-    audio().then(function () {
-      VOICE.click(ac.currentTime + 0.01, 1);
-      humCheck();
-    }).catch(function () {});
+    if (assemblyMix || !chassis.getAnimations) return;
+    const seats = seatAnimations();
+    if (seats.some(a => a.pending)) {
+      humSoon();
+      return;
+    }
+    const at = new Map();
+    for (const a of seats) {
+      const effect = a.effect;
+      const { delay, activeDuration } = effect.getComputedTiming();
+      const frames = effect.getKeyframes().filter(k => k.transform);
+      const last = frames.at(-2);
+      const contact = last.computedOffset + (1 - last.computedOffset) * arrival(last.easing);
+      const time = (delay + activeDuration * contact - a.currentTime) / 1000;
+      if (!Number.isFinite(time) || time < -0.035) continue;
+      const name = effect.target.matches('.heatsink') ? 'heatsink' : a.animationName;
+      const key = name + ':' + Math.round(time * 40);
+      const group = at.get(key) || { name, time, count: 0 };
+      group.count++;
+      at.set(key, group);
+    }
+    if (!at.size) return;
+    assemblyMix = ac.createGain();
+    assemblyMix.connect(bus);
+    const t0 = ac.currentTime;
+    for (const { name, time, count } of at.values()) {
+      const gain = Math.min(0.94, 0.72 + count * 0.07);
+      const play = (clip, delay, v, rate) => {
+        if (time + delay >= -0.035) sound.cue(clip, t0 + time + delay, gain * v, rate, assemblyMix);
+      };
+      if (name === 'seatDimm') memoryClips(play, 0, 0.94);
+      else if (name === 'seatFan') {
+        play('socket', 0, 0.34, 1.1);
+        play('clip', 0.035, 0.38);
+      } else if (name === 'seatPsu') {
+        play('rail', -0.74, 0.12, 1.3);
+        play('stop', 0, 0.52);
+        play('lever', 0.052, 0.34);
+      } else if (name === 'seatBay') {
+        play('guide', -0.96, 0.12, 1.1);
+        play('socket', 0, 0.33);
+        play('latch', 0.042, 0.61);
+      } else if (name === 'seatCpu') play('lever', 0, 0.23, 1.15);
+      else if (name === 'heatsink') play('stop', 0, 0.36, 1.14);
+      else play('socket', 0, 0.48);
+    }
   }
 
-  sfxBtn.addEventListener('click', function () { setSound(!audible); });
-  labelSound(audible);
-
-  // Граф заводим на первом же жесте, чей бы он ни был. До жеста браузер всё
-  // равно держит контекст остановленным, а после — узел, вынутый в ту же
-  // секунду, обязан щёлкнуть: звук события, опоздавший на одно действие, хуже
-  // его отсутствия.
-  //
-  // pointerdown, а не click: щелчок по узлу приходит после него, и к обработчику
-  // узла граф уже поднят. Контекст, созданный внутри жеста, стартует сразу
-  // работающим — ждать разрешения не приходится.
-  const wake = function () { audio().then(humCheck).catch(function () {}); };
-  document.addEventListener('pointerdown', wake, { once: true });
-  document.addEventListener('keydown', wake, { once: true });
+  sound.changed = function () {
+    if (!sound.desktop || !sound.output) {
+      dropFan();
+      humDuck = null;
+      bus = null;
+      sfxAssembly();
+    } else humSoon();
+  };
+  humSoon();
 
   // ── Assembly ───────────────────────────────────────────────────────────
   // The assembly class sits in the markup, so the machine starts assembling
@@ -859,6 +675,7 @@
 
   function finishAssembly() {
     rig.classList.remove('assembly');
+    if (desktopActive) syncAccess();
   }
 
   // Конец сборки узнаём у самих анимаций, а не по часам. Таймер идёт по
@@ -922,6 +739,15 @@
   }
 
   /** Reassemble the machine: pull the units and seat them again on schedule. */
+  function assemble() {
+    if (!rig.classList.contains('lid-off')) setLid(true);
+    whenSeated(function () {
+      finishAssembly();
+      line('all units seated · power on', 'ok');
+      powerOn();
+    });
+  }
+
   function reassemble() {
     if (rig.classList.contains('assembly')) return;
     // Собирают машину обесточенной: на живой ни планку не воткнёшь, ни
@@ -942,12 +768,7 @@
     rig.classList.add('assembly');
     // Только здесь, а не в первой сборке при загрузке: та идёт до любого
     // жеста, и звука браузер для неё всё равно не даст.
-    sfxAssembly();
-    whenSeated(function () {
-      finishAssembly();
-      line('all units seated · power on', 'ok');
-      powerOn();
-    });
+    assemble();
   }
 
   // ── Подсказка над границей занятости ─────────────────────────────────
@@ -1154,6 +975,7 @@
   function linksLive() {
     const c = rig.classList;
     return c.contains('lid-off')
+      && !c.contains('opening')
       && !c.contains('service')
       && !c.contains('assembly')
       && !c.contains('stowing')
@@ -1171,6 +993,8 @@
       // догадаться нельзя, а сказать о нём больше негде: консоли в этом режиме
       // нет, и подпись на экране была бы баннером. Зато место у курсора гость
       // к этому времени уже знает — там он читал адреса ссылок.
+      const part = accessTarget(e);
+      if (part && !drag?.moved) return placeHint({ text: part.getAttribute('aria-label') }, e.clientX, e.clientY);
       const control = e.target.closest('.service-control');
       if (control && !drag?.moved) return serviceHint(control, e.clientX, e.clientY);
       if (rig.classList.contains('zoom')) {
@@ -1203,7 +1027,7 @@
     const sub = el.querySelector('.co-sub');
     if (!sub) return;
     if (sub.dataset.was === undefined) sub.dataset.was = sub.textContent;
-    sub.textContent = 'скопировано';
+    sub.textContent = 'Email copied';
     el.classList.add('copied');
     wait(1600, function () {
       sub.textContent = sub.dataset.was;
@@ -1211,13 +1035,15 @@
     });
   }
 
-  document.addEventListener('click', function (e) {
-    const a = e.target.closest('a[href^="mailto:"]');
-    if (!a) return;
+  document.addEventListener('click', async function (e) {
+    const a = e.target.closest('a.callout[href^="mailto:"]');
+    if (!a || e.defaultPrevented) return;
     const addr = a.getAttribute('href').slice(7);
-    if (navigator.clipboard) navigator.clipboard.writeText(addr).catch(function () {});
-    flashCopied(a);
-    line('mail: ' + addr + ' скопирован', 'ok');
+    try {
+      await navigator.clipboard.writeText(addr);
+      flashCopied(a);
+      line('mail: ' + addr + ' copied', 'ok');
+    } catch { line('mail: ' + addr, 'muted'); }
   });
 
   // ── Console ────────────────────────────────────────────────────────────
@@ -1428,7 +1254,7 @@
     pendingPower = wait(delay, powerOn);
   }
 
-  function powerOn() {
+  function powerOn(reason = 'button') {
     clearTimeout(pendingPower);
     if (state.powered) return;
     // Обесточенную машину не включает ни кнопка, ни команда, ни конец
@@ -1450,6 +1276,9 @@
     state.bootAt = Date.now();
     save();
     setPower('on');
+    L.emit('power', { on: true, reason, message: 'Power on · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы пошли. Загудит машина, только если на неё сейчас смотрят, —
     // решает это humCheck, здесь мы лишь сообщаем, что питание изменилось.
     humCheck();
@@ -1458,8 +1287,10 @@
     // does the host start.
     wait(90, function () {
       if (!state.powered) return;
+      const port = L.net.pxePort();
+      if (!port) return line('nic · no carrier', 'warn');
       rig.classList.add('net');
-      line('nic · link up ' + pxeSpeed(sfpAvailable() ? HW.ports.sfp : HW.ports.eth), 'ok');
+      line('nic · link up ' + pxeSpeed(port.startsWith('sfp') ? HW.ports.sfp : HW.ports.eth), 'ok');
     });
     wait(220, function () {
       if (!state.powered || rig.classList.contains('bmc-reset')) return;
@@ -1487,13 +1318,19 @@
     tick();
   }
 
-  function powerOff() {
+  function powerOff(reason = 'button') {
+    if (!state.powered) return;
+    if (screenOpen()) closeCrt();
+    postCtl = null;
     cycled = state.powered;
     state.powered = false; save();
     // Выключенной машине экран уже не поднимется — ждать подписям нечего.
     rig.classList.remove('net', 'bmc', 'tags-off');
     stopCheckpoint();
     setPower('standby');
+    L.emit('power', { on: false, reason, message: 'Power off · ' + reason });
+    syncLinks();
+    updateFault();
     // Вентиляторы встали — гул уходит, даже если указатель остался на машине.
     humCheck();
     line('powering off', 'warn');
@@ -1501,7 +1338,20 @@
     tick();
   }
 
-  document.getElementById('power').addEventListener('click', function () {
+  const powerKey = document.getElementById('power');
+  let holdPower, forcedOff = false;
+  powerKey.addEventListener('pointerdown', e => {
+    forcedOff = false;
+    if (e.button || !state.powered) return;
+    holdPower = setTimeout(() => {
+      if (!state.powered) return;
+      forcedOff = true;
+      powerOff('forced');
+    }, 2000);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'pointerleave']) powerKey.addEventListener(event, () => clearTimeout(holdPower));
+  powerKey.addEventListener('click', function (e) {
+    if (forcedOff && e.detail) { forcedOff = false; return; }
     sfx('click');
     if (rig.classList.contains('init')) {
       line('power inhibited · bmc init', 'warn');
@@ -1730,10 +1580,11 @@
   function badConfig() {
     const gone = sel => chassis.querySelectorAll(sel + '.pulled').length
       && chassis.querySelectorAll(sel + '.pulled').length === chassis.querySelectorAll(sel).length;
-    return !!(gone('.dimm') || gone('.cpu-slot'));
+    return desktopActive ? !L.machine.training(desktopHost()).ok : !!(gone('.dimm') || gone('.cpu-slot'));
   }
 
   function updateFault() {
+    reportParts();
     let any = false;
     // Единственная лампа, которую зажигает не вынутый узел, а строка в
     // прошивке: без окна выше четырёх гигабайт карте в райзере некуда лечь
@@ -1742,11 +1593,12 @@
     const no4g = rig.classList.contains('nv-no4g')
                  && HW.riser.some(r => !r.empty);
     for (const key in LP_MAP) {
-      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g);
+      const on = !!chassis.querySelector(LP_MAP[key]) || (key === 'rsr' && no4g) ||
+        (key === 'ps' && L.ac() < 2) || (key === 'dasd' && L.raid.state() !== 'clean') || (key === 'nic' && state.powered && !L.net.active());
       rig.classList.toggle('fault-' + key, on);
       any = any || on;
     }
-    const cnfg = badConfig();
+    const cnfg = badConfig() || L.hung();
     rig.classList.toggle('fault-cnfg', cnfg);
     any = any || cnfg;
     const wasAny = rig.classList.contains('has-fault');
@@ -1775,9 +1627,9 @@
   function faultLog() {
     const rows = [];
     for (const key in LP_MAP) {
-      if (chassis.querySelector(LP_MAP[key])) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
+      if (rig.classList.contains('fault-' + key)) rows.push({ t: 'ACTIVE   · ' + key, c: 'err' });
     }
-    if (badConfig()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
+    if (badConfig() || L.hung()) rows.push({ t: 'ACTIVE   · cnfg', c: 'err' });
     const latched = rig.classList.contains('fault-latched');
     if (!rows.length && !latched) return [];
     if (rows.length) {
@@ -1802,8 +1654,7 @@
   let poweredBeforeLoss = false;
 
   function updateMains() {
-    const total = chassis.querySelectorAll('.psu').length;
-    const down = total > 0 && chassis.querySelectorAll('.psu.pulled').length >= total;
+    const down = desktopActive && !L.ac();
     if (down === mainsDown) return;
     mainsDown = down;
     rig.classList.toggle('blackout', down);
@@ -1815,9 +1666,8 @@
       if (screenOpen()) closeCrt();
       rig.classList.remove('net', 'bmc', 'identify');
       poweredBeforeLoss = state.powered;
-      state.powered = false; save();
-      setPower('standby');
-      line('all psu removed · ac lost, system down hard', 'err');
+      if (state.powered) powerOff('ac');
+      line('ac lost, system down hard', 'err');
       selAdd('Power Unit · power lost — оба ввода обесточены разом', 'err');
     } else {
       line('ac restored · standby', 'warn');
@@ -1880,7 +1730,7 @@
   // ── Uptime ─────────────────────────────────────────────────────────────
   function tick() {
     const on = rig.classList.contains('on');
-    updateThermal(on);
+    updateThermal(on && !L.hung());
     const s = upSeconds();
     const time = on ? formatUptime(s) : '--:--:--';
     let sample;
@@ -1926,14 +1776,19 @@
 
   let stowTimer;
   function toggleService() {
+    if (rig.matches('.service') && liveBoard.querySelector('.pick.pulled, .pick.unlatched')) {
+      if (rig.matches('.opening')) return;
+      if (!rig.matches('.lid-off')) return setLid(true, toggleService);
+    }
     clearTimeout(stowTimer);
     rig.classList.remove('stowing');
     const on = rig.classList.toggle('service');
     sfx('click');
     serviceTools.inert = !on || screenOpen();
     syncServiceControls();
+    syncAccess();
     if (on && !rig.classList.contains('zoom')) startTerminals();
-    line(on ? 'service mode engaged · type help for commands' : 'service mode released',
+    line(on ? 'service mode engaged · click a network jack for rear cables · bmc for management · help for commands' : 'service mode released',
          on ? 'warn' : 'muted');
     if (on) return;
     gesture = null;
@@ -1961,6 +1816,7 @@
     // щелчка на кривую композиции, иначе семь узлов, сорвавшихся с места
     // разом, читаются рывком.
     hotParts = new WeakSet();
+    L.emit('reassembled');
     rig.classList.add('stowing');
     stowTimer = wait(1600, function () { rig.classList.remove('stowing'); });
     chassis.querySelectorAll('.pulled, .unlatched').forEach(function (p) {
@@ -1971,11 +1827,11 @@
   onBoard('svc-switch', toggleService);
 
   const serviceControls = liveBoard.querySelectorAll('.service-control');
-  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly)') && !screenOpen();
+  const serviceReady = () => rig.matches('.service.lid-off:not(.archive, .assembly, .opening)') && !screenOpen();
   const serviceSwitch = id => liveBoard.querySelector('#' + id).getAttribute('aria-pressed') === 'true';
 
   function syncServiceControls() {
-    const enabled = rig.matches('.service.lid-off');
+    const enabled = rig.matches('.service.lid-off:not(.opening)');
     for (const control of serviceControls) {
       if (!control.classList.contains('boot-row')) control.tabIndex = enabled ? 0 : -1;
     }
@@ -2122,7 +1978,7 @@
   // Esc, закрывающий BIOS Setup, к нашему обработчику доходил бы уже с
   // закрытым экраном и заодно выбрасывал из сервисного режима.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || contactCard.open) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (!rig.classList.contains('service') && !rig.classList.contains('zoom')) return;
     if (screenOpen()) return;
     const { terminal, prompt: promptInput, ghost: ghostRest, monitor } = activeShell;
@@ -2151,7 +2007,23 @@
     name: function (el) { return 'fan ' + (Number(el.dataset.fan) + 1); },
   });
 
-  let fanRate = 1;
+  let fanRate = 1, fanMotion, fanTick;
+
+  function moveFans(from, to, seconds) {
+    clearTimeout(fanTick);
+    fanMotion = { at: performance.now(), from, to, seconds, base: fanBaseRpm() };
+    rig.classList.toggle('coasting', !fanPowered);
+    rig.classList.toggle('spooling', !!blastTimer);
+    function step() {
+      const left = fanMotion.at + seconds * 1000 - performance.now();
+      if (left <= 0) {
+        fanMotion = null;
+        rig.classList.remove('coasting', 'spooling');
+      } else fanTick = setTimeout(step, reduced ? Math.ceil(left) : Math.min(100, Math.ceil(left)));
+      if (!reduced) updateFanSpeed(nv, true);
+    }
+    step();
+  }
   function tuneBlade(blade) {
     for (const animation of blade.getAnimations()) {
       if (animation.animationName === 'spin') animation.updatePlaybackRate(fanRate);
@@ -2162,13 +2034,13 @@
     if (fanRate !== 1 && e.animationName === 'spin' && e.target.matches('.fan .fan-blades')) tuneBlade(e.target);
   });
 
-  function updateFanSpeed(nv) {
+  function updateFanSpeed(nv, moving = false) {
     const base = fanBaseRpm(nv);
     const rate = fanRpmNow(nv, base) / base;
     if (fanRate === rate) return;
     fanRate = rate;
-    if (!chassis.classList.contains('idle') || rate === 1) chassis.querySelectorAll('.fan .fan-blades').forEach(tuneBlade);
-    humTune(false);
+    if (!chassis.classList.contains('idle') || !fanMotion) chassis.querySelectorAll('.fan .fan-blades').forEach(tuneBlade);
+    if (!moving) humSoon();
   }
   PICKS.push({
     test: function (el) { return el.dataset.dimm !== undefined; },
@@ -2191,17 +2063,15 @@
     pull: function (el, line) {
       const blank = el.dataset.unit.startsWith('blank');
       const n = el.dataset.unit.replace(blank ? 'blank' : 'hdd', '');
-      // Звучат у каддика два движения из четырёх: откинули защёлку и
-      // захлопнули её. Между ними — свободный ход по направляющим, и он
-      // молчит: щелчок там был бы лишней железкой, а трение звучало ворохом
-      // ткани и мешало слышать сами защёлки.
       if (!el.classList.contains('unlatched')) {
         el.classList.remove('back');
         el.classList.add('unlatched');
-        sfx('chk');
+        sfxMove(el, 'release');
         line('unlatched: ' + el.dataset.unit + ' · защёлка каддика ' + n, 'muted');
       } else if (!el.classList.contains('pulled') && !el.dataset.stowing) {
         el.classList.add('pulled');
+        sfxMove(el, 'out');
+        if (!blank) line('Click the exposed SSD to replace it, or the handle to reinsert it.', 'muted');
         line(blank ? 'removed: заглушка отсека ' + n : 'removed: ' + el.dataset.unit, 'warn');
       } else if (el.classList.contains('pulled')) {
         // Ставится каддик теми же двумя движениями, только в обратном порядке:
@@ -2221,11 +2091,12 @@
         // весь ход по направляющим.
         el.classList.add('back');
         el.dataset.stowing = '1';
+        sfxMove(el, 'in');
         line('inserted: ' + el.dataset.unit + ' · каддик в корзине', 'ok');
       } else {
         el.classList.remove('unlatched', 'back');
         delete el.dataset.stowing;
-        sfx('chk');
+        sfxMove(el, 'latch');
         line('latched: ' + el.dataset.unit + ' · защёлка закрыта', 'ok');
       }
     },
@@ -2247,7 +2118,7 @@
         // Рамку сокета держит рычаг, и это единственное движение здесь, у
         // которого есть щелчок: радиатор снимают винтами, процессор просто
         // вынимают из рамки, а рычаг срывается с зацепа.
-        sfx('chk');
+        sfxMove(el, 'open');
         line('removed: процессор CPU' + n + ' · ' + HW.cpu.socket + ' socket open', 'warn');
       } else {
         el.classList.remove('pulled', 'opened');
@@ -2292,13 +2163,19 @@
   // machine apart.
   chassis.addEventListener('click', function (e) {
     if (rig.classList.contains('service')) {
+      const part = accessTarget(e);
+      if (part) {
+        e.preventDefault();
+        hideLinkHint();
+        return access.get(part)();
+      }
       const pick = e.target.closest('.pick');
       if (!pick) return;
       e.preventDefault();
+      if (!rig.matches('.lid-off:not(.archive, .assembly, .opening)')) return;
       // A unit with its own removal script — the processor, say, which comes
       // off in two steps — handles itself.
       const kind = PICKS.find(function (k) { return k.test(pick); });
-      const before = pick.classList.contains('pulled');
       if (kind && kind.pull) {
         // Такой узел и звучит сам: только он знает, что это было — откинутая
         // защёлка, ход по направляющим или возврат в корзину. Снаружи все три
@@ -2312,13 +2189,7 @@
         line((pulled ? 'removed: ' : 'inserted: ') + unitName(pick), pulled ? 'warn' : 'ok');
       }
       updateFault();
-      if (state.powered && liveBoard.contains(pick) && pick.matches('.fan, .psu, .bay')) {
-        if (!before && pick.matches('.pulled')) hotParts.add(pick);
-        if (before && !pick.matches('.pulled') && hotParts.delete(pick)) {
-          window.unlockBadge?.('swap');
-          if (pick.matches('.psu') && !liveBoard.querySelector('.psu.pulled')) window.unlockBadge?.('uptime');
-        }
-      }
+      syncLinks();
       return;
     }
     const unit = e.target.closest('.unit[data-href]');
@@ -2458,6 +2329,9 @@
     }
     if (spec.needs === 'power' && !state.powered) {
       return [{ t: spec.name + ': машина выключена · power on', c: 'warn' }];
+    }
+    if (L.hung() && (spec.needs === 'power' || ['nvme', 'lscpu', 'lspci', 'uptime'].includes(spec.name))) {
+      return [{ t: 'Host halted · check SEL and cycle power', c: 'err' }];
     }
     const out = spec.run({
       argv: argv,
@@ -2922,6 +2796,7 @@
   function stopStress(shell, reason) {
     clearTimeout(shell.stress.timer);
     shell.stress = null;
+    if (!shells.some(s => s.stress)) L.emit('load', { on: false });
     shell.prompt.readOnly = false;
     shell.prompt.placeholder = terminalTemplate.querySelector('input').placeholder;
     line('stress-ng: ' + reason, 'muted', shell.log);
@@ -3117,7 +2992,11 @@
   }
 
   function pickView() {
-    if (!wide.matches) setZoom(false, true);
+    if (!wide.matches) {
+      setZoom(false, true);
+      for (const shell of shells) if (shell.stress) stopStress(shell, 'session suspended');
+      updateThermal(false);
+    }
     setView(wide.matches ? 'rig' : 'card');
     if (screenOpen()) shadow(wide.matches);
   }
@@ -3477,14 +3356,14 @@
   const thermal = { load: 0, heat: 0, fan: 0, workers: 0, at: 0 };
 
   function updateThermal(on) {
-    if (!thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
+    if (!thermal.load && !thermal.workers && !thermal.heat && !thermal.fan && !shells.some(s => s.stress)) return;
     const now = performance.now();
     const nv = nvBag();
     const { threads, spec } = cpuState(nv);
     const dt = (now - thermal.at) / 1000;
     thermal.at = now;
     const cap = Number(nv.powerLimit) || spec.tdp;
-    const target = thermal.load * cap / spec.tdp;
+    const target = thermal.load * cap / spec.tdp * (L.machine.throttled() ? .6 : 1);
     thermal.heat += (target - thermal.heat) * -Math.expm1(-dt / (target > thermal.heat ? 7 : 10));
     thermal.fan += (thermal.heat - thermal.fan) * -Math.expm1(-dt / 3);
     thermal.workers = 0;
@@ -3492,11 +3371,11 @@
       if (!shell.stress) continue;
       if (!on || !threads) stopStress(shell, 'system unavailable');
       else {
-        shell.stress.cpuSeconds += shell.stress.share * dt;
+        shell.stress.cpuSeconds += shell.stress.share * dt * (L.machine.throttled() ? .6 : 1);
         thermal.workers += shell.stress.workers;
       }
     }
-    thermal.load = threads ? Math.min(1, thermal.workers / threads) : 0;
+    thermal.load = threads && on ? Math.min(1, thermal.workers / threads) : 0;
     for (const { stress } of shells) {
       if (stress) stress.share = thermal.load * stress.workers / thermal.workers;
     }
@@ -3524,16 +3403,17 @@
         return { v: v, text: v.toFixed(0) + ' %', warn: v > 80 };
       }
       case 'temp': {
-        const v = 42 + fansOut * 6 + thermal.heat * 38;
+        const v = L.machine.temp();
         return { v: v, text: v.toFixed(0) + ' °C', warn: v > 60 };
       }
       case 'net': {
-        const v = 6 + Math.sin(Date.now() / 5200) * 4 + Math.random() * 3;
+        const link = L.net.active();
+        const v = !link || L.hung() ? 0 : (5 + Math.sin(Date.now() / 5200) * 3 + Math.random() * 2) * (1 - L.net.loss(link) / 100);
         return { v: v, text: v.toFixed(1) + ' Gb/s', warn: false };
       }
       case 'iops': {
         const base = 240 - drivesOut * 38;
-        const v = Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
+        const v = L.hung() ? 0 : L.raid.factor() * Math.max(0, base + Math.sin(Date.now() / 3100) * 60 + Math.random() * 40);
         return { v: v, text: Math.round(v) + 'k', warn: drivesOut > 0 };
       }
       case 'power': {
@@ -3544,7 +3424,7 @@
         const nvv = nvBag();
         const cap = Number(nvv.powerLimit) || (HW.cpu ? HW.cpu.tdp : 0);
         const base = 0.18 + Math.random() * 0.06;
-        const load = base + (0.96 - base) * thermal.load;
+        const load = base + ((L.machine.throttled() ? .6 : .96) - base) * thermal.load;
         const v = 96 + cpuState(nvv).sockets * cap * load + fansOut * 26 - dimmsOut * 3;
         return { v: v, text: Math.round(v) + ' W', warn: false };
       }
@@ -3570,8 +3450,16 @@
     if (counts('.fan.pulled')) return HW.fan.rpm_max;
     return typeof fanTargetRpm === 'function' ? fanTargetRpm(nv) : HW.fan.rpm_nom;
   }
-  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+  function thermalRpm(base) {
     return Math.round(base + (HW.fan.rpm_max - base) * Math.min(1, thermal.fan));
+  }
+  function fanRpmNow(nv, base = fanBaseRpm(nv)) {
+    if (fanMotion) {
+      const { at, seconds, from, to } = fanMotion;
+      const fraction = Math.min(1, (performance.now() - at) / (seconds * 1000));
+      return Math.round(from * (to / from) ** fraction);
+    }
+    return blastTimer ? HW.fan.rpm_max : thermalRpm(base);
   }
   function fanPolicyNow(nv) {
     try { return fanPolicyEffective(nv); } catch (e) { return 'Balanced'; }
@@ -3596,7 +3484,7 @@
   // under SMT, and all of that only over the sockets that are in place now.
   function cpuState(nv) {
     const spec = HW.cpu || {};
-    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.pulled'));
+    const sockets = Math.max(0, (spec.n || 0) - counts('.cpu-slot.opened'));
     const perSocket = nv && nv.cores && nv.cores !== 'All' ? Number(nv.cores) : (spec.cores || 0);
     const smt = !nv || nv.ht !== 'Disabled';
     return { sockets: sockets, cores: perSocket * sockets,
@@ -3624,6 +3512,10 @@
     if (SEL_LOG.length > 64) SEL_LOG.shift();
   }
 
+  cmd({
+    name: 'bmc', group: 'SYSTEM', brief: 'Connect to the management controller', usage: 'bmc', sink: true,
+    run: function () { L.management(); return []; }
+  });
   const rma = {
     opened: '2026-02-11', closed: '2026-02-19', retired: 'PHAL2242019R1P6CGN',
     replacement: HW.bay.find(b => b.bay === 5).serial,
@@ -3640,6 +3532,7 @@
            'сама. Кнопка RESET на панели диагностики гасит её, не читая.'],
     run: function () {
       window.unlockBadge?.('logs');
+      L.emit('sel', { serial: rma.replacement });
       const cleared = faultLog();
       const head = SEL_LOG.length
         ? [{ t: 'ID      EVENT', c: 'muted' }].concat(SEL_LOG.map(function (e) {
@@ -3661,7 +3554,7 @@
       if (counts('.bay.pulled')) gone.push(counts('.bay.pulled') + ' дисков');
       if (counts('.psu.pulled')) gone.push(counts('.psu.pulled') + ' БП');
       if (counts('.riser.pulled')) gone.push(counts('.riser.pulled') + ' райзеров');
-      if (counts('.cpu-slot.pulled')) gone.push(counts('.cpu-slot.pulled') + ' ЦП');
+      if (counts('.cpu-slot.opened')) gone.push(counts('.cpu-slot.opened') + ' ЦП');
       return [
         { t: 'power   : ' + (state.powered ? 'on' : 'standby'), c: state.powered ? 'ok' : 'muted' },
         { t: 'cover   : ' + (rig.classList.contains('lid-off') ? 'removed' : 'in place') },
@@ -3669,8 +3562,9 @@
         { t: 'cpu     : ' + cpu.sockets + '× ' + (cpu.spec.short || '—') + ' · '
              + cpu.cores + 'c/' + cpu.threads + 't всего' },
         { t: 'memory  : ' + dimm.in + ' of ' + dimm.total + ' · ' + (dimm.gb / 1024).toFixed(2) + ' TiB' },
-        { t: 'health  : ' + (gone.length ? 'degraded · вынуто: ' + gone.join(', ') : 'ok'),
-          c: gone.length ? 'warn' : 'ok' },
+        { t: 'health  : ' + (L.hung() ? 'halted' : L.machine.throttled() ? 'throttled' : gone.length ? 'degraded · вынуто: ' + gone.join(', ') : L.ac() < 2 || L.raid.state() !== 'clean' ? 'degraded' : 'ok'),
+          c: L.hung() || gone.length || L.ac() < 2 || L.raid.state() !== 'clean' ? 'warn' : 'ok' },
+        { t: 'md0     : ' + L.raid.state() + ' · bond0: ' + (L.net.active() || 'down') },
       ];
     },
   });
@@ -3690,11 +3584,11 @@
       // глазах.
       const снят = function (n) {
         const s = rig.querySelector('.cpu-slot[data-cpu="' + n + '"]');
-        return !!(s && s.classList.contains('pulled'));
+        return !!(s && s.classList.contains('opened'));
       };
       const темп = function (n, dv) {
         return снят(n)
-          ? { t: 'CPU' + n + ' Temp      — · радиатор снят', c: 'muted' }
+          ? { t: 'CPU' + n + ' Temp      — · socket empty', c: 'muted' }
           : { t: 'CPU' + n + ' Temp      ' + Math.round(temp.v - dv) + ' °C',
               c: out || temp.warn ? 'warn' : 'ok' };
       };
@@ -3710,8 +3604,8 @@
         { t: 'Pkg Power Cap  ' + (ctx.nv && ctx.nv.powerLimit
              ? ctx.nv.powerLimit + ' W' : HW.cpu.tdp + ' W (auto)'),
           c: ctx.nv && ctx.nv.powerLimit ? 'warn' : 'ok' },
-        { t: 'PSU Redundancy ' + (HW.psu.n - counts('.psu.pulled')) + ' of ' + HW.psu.n,
-          c: counts('.psu.pulled') ? 'warn' : 'ok' },
+        { t: 'PSU Redundancy ' + L.ac() + ' of ' + HW.psu.n,
+          c: L.ac() < HW.psu.n ? 'warn' : 'ok' },
         { t: 'DIMM Populated ' + dimm.in + ' of ' + dimm.total, c: dimm.out ? 'warn' : 'ok' },
       ];
       const pat = ctx.args[0];
@@ -3768,6 +3662,11 @@
     return out;
   }
 
+  cmd({
+    name: 'mdadm', group: 'STORAGE', needs: 'power', brief: 'Inspect and service the RAID5 volume',
+    usage: 'mdadm --detail /dev/md0 | mdadm /dev/md0 --fail|--remove|--add /dev/nvmeNn1',
+    run: ({ args }) => L.raid.mdadm(args).map(t => ({ t }))
+  });
   const nvmeUsage = 'nvme list | nvme smart-log /dev/nvmeN[n1]';
   const nvmeDrives = HW.bay.filter(b => !b.filler).map(b => ({ b, path: '/dev/nvme' + b.bay }));
 
@@ -3784,6 +3683,7 @@
       const [action = 'list', device] = ctx.args;
       if (action === 'list' && ctx.args.length <= 1) {
         return nvmeDrives.map(function ({ b, path }) {
+          b = { ...b, ...L.raid.drive(b.bay) };
           const slot = path + ' bay ' + b.bay + '  ';
           if (fsBayPulled(b.bay)) return { t: slot + 'removed', c: 'warn' };
           return { t: slot + b.model + ' ' + b.tb + 'TB ' + b.serial + ' ' + b.life + '% life', c: 'ok' };
@@ -3793,11 +3693,12 @@
       if (!state.powered) return [{ t: 'nvme: host powered off', c: 'warn' }];
       const drive = nvmeDrives.find(({ path }) => device === path || device === path + 'n1');
       if (!drive || fsBayPulled(drive.b.bay)) return [{ t: device + ': No such device', c: 'warn' }];
-      const b = drive.b;
+      const b = { ...drive.b, ...L.raid.drive(drive.b.bay) };
+      L.emit('smart', { id: b.bay, serial: b.serial });
       return [
         { t: 'SMART / Health: ' + device + ' (bay ' + b.bay + ')', c: 'ok' },
         { t: 'serial_number     : ' + b.serial },
-        { t: 'critical_warning  : 0x00' },
+        { t: 'critical_warning  : ' + (b.failed ? '0x04' : '0x00') },
         { t: 'percentage_used   : ' + (100 - b.life) + '%' },
         { t: 'power_on_hours    : ' + b.power_on_hours },
         { t: 'unsafe_shutdowns  : ' + b.unsafe_shutdowns },
@@ -3867,7 +3768,8 @@
     name: 'fru', group: 'ЖЕЛЕЗО', brief: 'паспорт машины', usage: 'fru',
     run: function () {
       const d = dimmState();
-      const disks = HW.bay.filter(function (b) { return !b.filler; });
+      if (desktopHost().running) labInventory('os');
+      const disks = HW.bay.filter(b => !b.filler && !fsBayPulled(b.bay));
       return [
         { t: 'Manufacturer   : ' + HW.board.vendor },
         { t: 'Product Name   : ' + HW.board.model + ' · ' + HW.board.form },
@@ -3886,15 +3788,15 @@
         // На процессор, и это сказано прямо. Строка status печатает то же
         // число, умноженное на сокеты, и, пока обе молчали о том, что считают,
         // машина выглядела спорящей сама с собой: 192c здесь и 384c там.
-        { t: 'CPU            : ' + HW.cpu.n + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
+        { t: 'CPU            : ' + cpuState(nv).sockets + '× ' + HW.cpu.model + ' · ' + HW.cpu.socket
              + ' · ' + HW.cpu.cores + 'c/' + HW.cpu.threads + 't на сокет' },
-        { t: 'Memory         : ' + d.total + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
-             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.total * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
+        { t: 'Memory         : ' + d.in + '× ' + HW.dimm.kind + ' ' + HW.dimm.size_gb
+             + 'GB ' + HW.dimm.speed + ' MT/s · ' + (d.in * HW.dimm.size_gb / 1024).toFixed(2) + ' TiB' },
         { t: 'Storage        : ' + disks.length + '× NVMe (' + disks.filter(function (b) {
             return b.kind === 'Optane'; }).length + '× Optane)' },
         { t: 'Network        : ' + HW.ports.sfp + ' · ' + HW.ports.eth + ' · ' + HW.ports.mgmt },
-        { t: 'Power          : ' + HW.psu.n + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
-        { t: 'Cooling        : ' + HW.fan.n + '× ' + HW.fan.model },
+        { t: 'Power          : ' + (HW.psu.n - counts('.psu.pulled')) + '× ' + HW.psu.watt + ' W ' + HW.psu.model },
+        { t: 'Cooling        : ' + (HW.fan.n - counts('.fan.pulled')) + '× ' + HW.fan.model },
       ];
     },
   });
@@ -4047,7 +3949,7 @@
   function fsFansOut() { return chassis.querySelectorAll('.fan.pulled').length; }
   function fsDimmsOut() { return chassis.querySelectorAll('.dimm.pulled').length; }
   function fsBayPulled(i) { return !!chassis.querySelector('.bay.pulled[data-unit="hdd' + i + '"]'); }
-  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.pulled[data-cpu="' + n + '"]'); }
+  function fsCpuPulled(n) { return !!chassis.querySelector('.cpu-slot.opened[data-cpu="' + n + '"]'); }
   function fsRiserPulled(k) { return !!chassis.querySelector('.riser.pulled[data-riser="' + k + '"]'); }
   function fsPsuPulled(k) { return !!chassis.querySelector('.psu.pulled[data-psu="' + k + '"]'); }
   function fsEfiPresent(ctx) { return (ctx.nv || {}).mode !== 'Legacy'; }
@@ -4244,7 +4146,7 @@
     const kids = {};
     if ((ctx.nv || {}).iommu === 'Disabled') return kids;
     const cpu = ctx.HW.cpu || {};
-    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.pulled').length);
+    const present = Math.max(0, (cpu.n || 0) - chassis.querySelectorAll('.cpu-slot.opened').length);
     for (let i = 0; i < present; i++) {
       kids['ivhd' + i] = fsDir({
         type: fsFile(function () { return [{ t: 'AMD-Vi' }]; }),
@@ -4260,14 +4162,14 @@
     ['eth0', 'eth1'].forEach(function (name, idx) {
       kids[name] = fsDir({
         address: fsFile(function () { return [{ t: fsMac(ctx, idx) }]; }),
-        operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+        operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
       });
     });
     if (sfpAvailable()) {
       ['sfp0', 'sfp1'].forEach(function (name, idx) {
         kids[name] = fsDir({
           address: fsFile(function () { return [{ t: fsMac(ctx, idx + 2) }]; }),
-          operstate: fsFile(function () { return [{ t: state.powered ? 'up' : 'down' }]; }),
+          operstate: fsFile(function () { return [{ t: L.net.up(name) ? 'up' : 'down' }]; }),
         });
       });
     }
@@ -4279,7 +4181,7 @@
     ['1', '2'].forEach(function (k) {
       if (fsPsuPulled(k)) return;                 // a pulled supply is dead and gone
       kids['PSU' + k] = fsDir({
-        online: fsFile(function () { return [{ t: state.powered ? '1' : '0' }]; }),
+        online: fsFile(function () { return [{ t: L.net.feed(Number(k)) ? '1' : '0' }]; }),
         type: fsFile(function () { return [{ t: 'Mains' }]; }),
       });
     });
@@ -4306,7 +4208,7 @@
     };
     (ctx.HW.bay || []).filter(function (b) { return !b.filler; }).forEach(function (b) {
       if (fsBayPulled(b.bay)) return;              // caddy pulled — no /dev/nvmeN either
-      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + b.serial }], { mode: 'crw-------' });
+      kids['nvme' + b.bay] = fsFile(() => [{ t: b.model + ' · ' + L.raid.drive(b.bay).serial }], { mode: 'crw-------' });
       kids['nvme' + b.bay + 'n1'] = fsFile(function () {
         return [{ t: (b.model || '') + ' · ' + b.tb + ' TB · life ' + b.life + '%' }];
       }, { mode: 'brw-rw----' });
@@ -4396,17 +4298,18 @@
 
   // ── /var/log ─────────────────────────────────────────────────────────
   function fsVarMessages() {
-    return function () {
-      const kids = Array.from(activeShell.log.children);
-      if (!kids.length) return [{ t: 'messages: пусто · лог обнулили командой clear', c: 'muted' }];
-      return kids.map(function (el, i) {
-        const cls = el.className || '';
-        const sev = cls === 'err' ? 'err' : cls === 'warn' ? 'warning' : 'info';
-        const stamp = 'Jul 31 00:' + String(i % 60).padStart(2, '0') + ':00';
-        return { t: stamp + ' cd93 board[1]: <' + sev + '> ' + el.textContent, c: cls };
-      });
-    };
+    return L.journal.events().reverse().map(e => ({
+      t: new Date(e.at).toISOString() + ' cd93 ' + e.type + ': ' + e.message, c: e.level || ''
+    }));
   }
+  cmd({
+    name: 'journalctl', group: 'SYSTEM', brief: 'Read the persistent system journal', needs: 'power', usage: 'journalctl [-n COUNT]',
+    run: function ({ args }) {
+      if (!args.length) return fsVarMessages();
+      if (args.length === 2 && args[0] === '-n' && /^[1-9]\d*$/.test(args[1])) return fsVarMessages().slice(-Number(args[1]));
+      return [{ t: 'Usage: journalctl [-n COUNT]', c: 'warn' }];
+    }
+  });
 
   function fsVarDmesg(ctx) {
     return function () {
@@ -4445,6 +4348,8 @@
   function fsHomeEntries() {
     const opts = { owner: 'cosmdandy', group: 'cosmdandy' };
     return {
+      ...Object.fromEntries(Object.entries(L.discoveries.files()).map(([name, lines]) => [name,
+        fsFile((metadata = false) => (metadata ? lines : L.discoveries.read(name)).map(t => ({ t })), opts)])),
       README: fsFile(function () {
         return [
           { t: 'cosmdandy @ CD93-FS1' }, { t: '' },
@@ -4488,6 +4393,12 @@
   function fsBuildRoot(ctx) {
     return fsDir({
       proc: fsDir({
+        mdstat: fsFile(() => L.raid.mdstat().map(t => ({ t }))),
+        net: fsDir({ bonding: fsDir({ bond0: fsFile(() => [
+          { t: 'Bonding Mode: fault-tolerance (active-backup)' },
+          { t: 'Currently Active Slave: ' + (L.net.active() || 'None') },
+          ...['sfp0', 'sfp1'].map(name => ({ t: name + ' MII Status: ' + (L.net.up(name) ? 'up' : 'down') }))
+        ]) }) }),
         cpuinfo: fsFile(fsProcCpuinfo(ctx)),
         meminfo: fsFile(fsProcMeminfo(ctx)),
         uptime: fsFile(fsProcUptime()),
@@ -4513,7 +4424,7 @@
       }),
       dev: fsDir(fsDevEntries(ctx)),
       etc: fsDir(fsEtcEntries(ctx)),
-      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages()), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
+      var: fsDir({ log: fsDir({ messages: fsFile(fsVarMessages), dmesg: fsFile(fsVarDmesg(ctx)) }) }),
       home: fsDir({ cosmdandy: fsDir(fsHomeEntries(), { owner: 'cosmdandy', group: 'cosmdandy' }) }),
     });
   }
@@ -4577,7 +4488,7 @@
 
   function fsLsLine(name, node) {
     const isDir = node.type === 'dir';
-    const size = isDir ? 4096 : fsByteSize(node.read());
+    const size = isDir ? 4096 : fsByteSize(node.read(true));
     return { t: node.mode + ' 1 ' + node.owner + ' ' + node.group + ' '
                 + String(size).padStart(8) + ' Jul 30 00:00 ' + name + (isDir ? '/' : ''),
              c: isDir ? 'ok' : '' };
@@ -4872,6 +4783,12 @@
       if (args.length && !names.includes(args[0])) return [{ t: 'lldpctl: no such interface', c: 'err' }];
       const rows = [{ t: 'LLDP neighbors:', c: 'ok' }];
       (args.length ? args : names).forEach(function (name) {
+        if (!neighbors[name]) return;
+        if (args.length) window.lab.net.inspect(name);
+        if (!window.lab.net.up(name)) {
+          if (args.length) rows.push({ t: name + ': no carrier', c: 'warn' });
+          return;
+        }
         const [host, port] = neighbors[name];
         rows.push({ t: 'Interface: ' + name + '  via LLDP' },
                   { t: '  SysName: ' + host }, { t: '  PortID:  ifname ' + port });
@@ -4882,6 +4799,9 @@
 
   function opticalModule(name) {
     const first = name === 'sfp0';
+    const rx = window.lab.net.rx(name);
+    const power = rx < -7.5 ? (10 ** (rx / 10)).toFixed(4) + ' mW / ' + rx.toFixed(2) :
+      first ? '0.3890 mW / -4.10' : '0.3631 mW / -4.40';
     return [
       'Identifier                 : 0x03 (SFP)',
       'Connector                  : 0x07 (LC)',
@@ -4897,9 +4817,9 @@
       'Module voltage             : ' + (first ? '3.2980' : '3.3010') + ' V',
       'Laser bias current         : ' + (first ? '6.120' : '6.340') + ' mA',
       'Laser output power         : ' + (first ? '0.5890 mW / -2.30' : '0.5623 mW / -2.50') + ' dBm',
-      'Receiver signal average optical power: ' + (first ? '0.3890 mW / -4.10' : '0.3631 mW / -4.40') + ' dBm',
+      'Receiver signal average optical power: ' + power + ' dBm',
       'Laser output power low alarm: Off',
-      'Laser rx power low alarm   : Off',
+      'Laser rx power low alarm   : ' + (rx < -7.5 ? 'On' : 'Off'),
     ].map(function (t) { return { t: t }; });
   }
 
@@ -4913,6 +4833,7 @@
       clearTimeout(timer);
       observer.disconnect();
       port.classList.remove('locating');
+      window.lab.net.locate(name, false);
       locators.delete(port);
       shells.forEach(fitTerminal);
     }
@@ -4925,31 +4846,41 @@
     const timer = setTimeout(stop, seconds * 1000);
     locators.set(port, stop);
     port.classList.add('locating');
+    window.lab.net.locate(name, true);
     maximizeTerminal(false);
     shells.forEach(fitTerminal);
     return [{ t: 'Identifying ' + name + ' for ' + seconds + ' seconds', c: 'ok' }];
   }
 
-  const ethtoolUsage = 'ethtool -m <interface> | ethtool -p <interface> <seconds>';
+  const ethtoolUsage = 'ethtool [-m|-S] <interface> | ethtool -p <interface> <seconds>';
   cmd({
     name: 'ethtool', group: 'NETWORK', needs: 'power',
     brief: 'Read SFP+ diagnostics or identify a port', usage: ethtoolUsage,
     help: ['ethtool -m sfp0', 'ethtool -p sfp0 10  (1-300 seconds)'],
     complete: function (argv, i) {
-      if (i === 1) return ['-m', '-p'];
+      if (i === 1) return ['-m', '-p', '-S', ...netNames()];
       if (i === 2 && argv[1] === '-m') return netNames().filter(name => name.startsWith('sfp'));
-      if (i === 2 && argv[1] === '-p') return netNames();
+      if (i === 2 && ['-p', '-S'].includes(argv[1])) return netNames();
       if (i === 3 && argv[1] === '-p' && netNames().includes(argv[2])) return ['10'];
       return [];
     },
     run: function ({ args }) {
-      const [mode, name, duration] = args;
-      if (!(mode === '-m' && args.length === 2 || mode === '-p' && args.length === 3)) {
+      const [mode, name, duration] = args.length === 1 && !args[0].startsWith('-') ? ['link', args[0]] : args;
+      if (!(mode === 'link' || ['-m', '-S'].includes(mode) && args.length === 2 || mode === '-p' && args.length === 3)) {
         return [{ t: 'Usage: ' + ethtoolUsage, c: 'err' }];
       }
       if (!netNames().includes(name)) return [{ t: 'ethtool: no such interface', c: 'err' }];
+      const net = window.lab.net;
+      if (mode !== '-p') net.inspect(name);
+      if (mode === 'link') {
+        const speed = name.startsWith('sfp') ? '10000' : '1000';
+        return [{ t: 'Settings for ' + name + ':' },
+                { t: '  Speed: ' + (net.up(name) ? speed + 'Mb/s' : 'Unknown!') },
+                { t: '  Link detected: ' + (net.up(name) ? 'yes' : 'no') }];
+      }
+      if (mode === '-S') return [{ t: 'NIC statistics:' }, { t: '  rx_crc_errors: ' + net.crc(name) }];
       if (mode === '-m') {
-        if (!name.startsWith('sfp')) return [{ t: 'ethtool: no optical module on ' + name, c: 'err' }];
+        if (!net.module(name)) return [{ t: 'ethtool: no optical module on ' + name, c: 'err' }];
         return opticalModule(name);
       }
       if (!/^\d+$/.test(duration) || Number(duration) < 1 || Number(duration) > 300) {
@@ -5196,7 +5127,7 @@
   // many old handlers have been hung on it by now. Накладка идёт первой: пока
   // она поднята, клавиши принадлежат ей одной.
   document.addEventListener('keydown', function (e) {
-    if (!crtOpen || !wide.matches) return;
+    if (!crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     if (overlay) { handleOverlayKey(e); return; }
     const mode = crt.dataset.mode;
     if (mode === 'post') handlePostKey(e);
@@ -5216,7 +5147,7 @@
   // внутри F1 показывает помощь. F11 — выбор устройства загрузки, как на
   // живой машине, и F12 рядом, потому что половина вендоров вешает его туда.
   document.addEventListener('keydown', function (e) {
-    if (crtOpen || !wide.matches) return;
+    if (crtOpen || !wide.matches || e.target.closest?.('dialog[open]')) return;
     // Клавишу, которой экран только что закрыли, второй раз не разбираем.
     // Оба обработчика висят на document в фазе перехвата и получают ОДНО и то
     // же нажатие: Enter на «Yes» в подтверждении закрывает Setup — и тут же
@@ -5300,7 +5231,11 @@
   // стирает её сама, как только загрузилась.
   let bootNext = null;
 
+  let lastNv = cloneNv(nv);
   function saveNv() {
+    const keys = Object.keys(NV_DEFAULT).filter(k => !k.endsWith('Pw') && JSON.stringify(nv[k]) !== JSON.stringify(lastNv[k]));
+    lastNv = cloneNv(nv);
+    if (keys.length) L.emit('bios', { keys, message: 'BIOS updated: ' + keys.join(', ') });
     try { localStorage.setItem('rig-nv', JSON.stringify(nv)); } catch (e) {}
   }
 
@@ -5332,6 +5267,7 @@
   // обороты падают вслед за частотой, а не живут отдельной жизнью.
   function fanPolicyEffective(src) {
     const s = src || nv;
+    if (L.discoveries.sample()) return 'Performance';
     return s.power === 'Efficiency' ? fanPolicyIds()[0] : s.fanPolicy;
   }
 
@@ -5383,8 +5319,8 @@
 
   function bootAvailable(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled';
-    if (key === 'nvme') return drivesIn() > 0 && s.mode !== 'Legacy';
+    if (key === 'pxe') return s.netStack === 'Enabled' && s.pxe === 'Enabled' && L.net.pxe();
+    if (key === 'nvme') return L.raid.bootable() && s.mode !== 'Legacy';
     // Виртуальный носитель существует всегда — он внутри контроллера, — но
     // грузиться с него можно, только когда к нему что-то подключено. Пустой
     // привод в списке есть, а загрузиться с него нельзя: ровно так и ведёт
@@ -5394,8 +5330,8 @@
 
   function bootWhyNot(key, src) {
     const s = src || nv;
-    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : 'PXE boot disabled';
-    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : 'no drive in cage';
+    if (key === 'pxe') return s.netStack === 'Disabled' ? 'UEFI network stack disabled' : s.pxe === 'Disabled' ? 'PXE boot disabled' : 'no network carrier';
+    if (key === 'nvme') return s.mode === 'Legacy' ? 'GPT not readable in Legacy mode' : drivesIn() ? 'RAID volume offline' : 'no drive in cage';
     return 'no media attached';
   }
 
@@ -5629,8 +5565,12 @@
       bootNext = null;
     }
 
+    const training = L.machine.training(desktopHost());
     let bootFailed = false;
-    if (!first) {
+    if (!training.ok) {
+      push('CPU or local memory missing · training failed', 'err', 260, 0x53);
+      bootFailed = true;
+    } else if (!first) {
       // Ни одного устройства: пустая корзина, выключенный сетевой стек, Legacy
       // поверх GPT. Проверка ловила когда-то только последний случай, и машина
       // бодро грузилась с накопителя, которого нет в шасси.
@@ -5643,7 +5583,9 @@
       push('Booting ' + BOOT_TARGET[first] + ' ...', 'muted', 240, 0xad);
     }
 
-    return { lines: rows, bootFailed: bootFailed };
+    if (training.slow) rows.splice(4, 0, { t: 'Extended memory training', d: 950, code: 0x2b });
+    return { lines: rows, bootFailed, minimal: training.minimal,
+      reason: !training.ok ? 'memory' : !bootFailed ? 'ready' : nv.mode === 'Legacy' ? 'config' : 'storage' };
   }
 
   function crtPostLine(t, c) {
@@ -5723,23 +5665,30 @@
     disarmWatchdog();
 
     let i = 0;
+    const attempt = postCtl;
     (function step() {
       // The run may have been abandoned mid-flight: clicking the self-test
       // away nulls postCtl while the next line is still on the timer, and a
       // second POST replaces it outright. Either way this chain has nothing
       // left to print — without the guard it read .skip off null and threw.
-      if (!postCtl) return;
+      if (postCtl !== attempt || L.hung() || !state.powered) return;
       if (i >= built.lines.length) {
         postCtl.done = true;
         if (postCtl.f2Pending) { enterSetupFromPost(); return; }
         if (postCtl.bootPending) { postCtl.bootPending = false; openBootMenu(true); return; }
+        const rare = L.discoveries.post();
+        if (rare) line(rare, 'muted');
+        L.emit('post', { ok: !built.bootFailed, minimal: built.minimal, reason: built.reason,
+          message: built.bootFailed ? 'POST failed: ' + built.reason : 'POST complete', level: built.bootFailed ? 'err' : 'ok' });
+        syncLinks();
+        updateFault();
         if (built.bootFailed) {
           postCtl.hung = true;
           if (showScreen && quiet) {          // логотип уезжает: живая машина показывает отказ
             postLog.hidden = false;
             if (postLogo) postLogo.hidden = true;
           }
-          selAdd('No bootable device', 'err');
+          selAdd(built.reason === 'memory' ? 'Memory training failed' : 'No bootable device', 'err');
           armWatchdog();
           if (!showScreen) postCtl = null;   // no screen — nobody to catch F2 anyway
           return;                             // we hang on the screen, like a real machine with no disk
@@ -5755,6 +5704,7 @@
       }
       const row = built.lines[i++];
       wait(postCtl.skip ? 0 : row.d, function () {
+        if (postCtl !== attempt || L.hung() || !state.powered) return;
         if (row.code !== undefined && row.code !== null) postCode(row.code);
         crtPostLine(row.t, row.c);
         step();
@@ -6473,6 +6423,7 @@
   }
 
   function openSetup() {
+    if (state.powered) labInventory('bios');
     nvDraft = cloneNv(nv);
     editField = null;
     menuPath = [];
@@ -6786,7 +6737,7 @@
   });
 
   // ── Start-up ───────────────────────────────────────────────────────────
-  const first = !state.visited;
+  const first = !state.visited && !L.read('chassis', null);
   const restoredAt = Date.now();
   if (state.powered && (!Number.isSafeInteger(state.bootAt) || state.bootAt <= 0 || state.bootAt > restoredAt)) {
     state.bootAt = restoredAt;
@@ -6796,18 +6747,43 @@
   // The cover. A visitor should not have to guess that it needs taking off:
   // on the first visit it comes off by itself. Putting it back is done by a
   // button on the board, next to the service mode switch.
-  function setLid(off) {
+  function setLid(off, after) {
     // Тишина, если крышка уже в этом положении: setLid зовут и при
     // восстановлении состояния из localStorage, где хода нет и звучать нечему.
-    if (rig.classList.contains('lid-off') !== off) sfx('lid');
+    const changed = rig.classList.contains('lid-off') !== off;
+    if (changed && (desktopActive || first)) sfxLid(off);
     rig.classList.toggle('lid-off', off);
+    const slide = changed && off && !reduced && (desktopActive || first) &&
+      document.getElementById('lid').getAnimations().find(a => a.transitionProperty === 'translate');
+    if (slide) rig.classList.add('opening');
+    const moved = state.lid !== off;
     state.lid = off; save();
+    if (desktopActive) syncAccess();
+    if (moved && desktopActive && !L.host()?.mobile) L.emit('part', { kind: 'lid', id: 0, out: off, powered: state.powered, message: off ? 'Cover removed' : 'Cover installed' });
     syncServiceControls();
+    if (slide) {
+      const clear = () => {
+        rig.classList.remove('opening');
+        syncServiceControls();
+        if (desktopActive) syncAccess();
+        if (rig.matches('.lid-off')) after?.();
+      };
+      slide.finished.then(clear, clear);
+    } else after?.();
   }
   // Обе кнопки крышки нарисованы на плате, значит слушаем их так же, как
   // выключатель сервисного режима, — через саму плату.
   function bindLid(id, off, msg) {
-    onBoard(id, function () { setLid(off); line(msg, 'muted'); });
+    onBoard(id, function () {
+      if (rig.matches('.assembly, .opening')) return;
+      if (!off && liveBoard.getAnimations({ subtree: true }).some(a =>
+          a.transitionProperty === 'transform' && a.effect.target.closest('.pick'))) {
+        line('Wait for the component to stop moving.', 'warn');
+        return;
+      }
+      setLid(off);
+      line(msg, 'muted');
+    });
   }
   const assembleBtn = document.getElementById('assemble-btn');
   if (assembleBtn) {
@@ -6820,8 +6796,8 @@
   bindLid('lid-remove', true, 'cover removed');
   bindLid('lid-on', false, 'cover in place');
 
-  setLid(!!state.lid);
-  wait(260, function () { rig.classList.add('ready'); });
+  if (first && !reduced) rig.classList.add('ready');
+  else wait(260, function () { rig.classList.add('ready'); });
 
   if (first && !reduced) {
     // Первый заход целиком: закрытая машина, с неё сходит крышка, и узлы
@@ -6830,19 +6806,14 @@
     // разобранной — иначе смотреть на её сборку гость приходит к шапочному
     // разбору.
     armAssembly(function () {
-      if (!state.lid) wait(1500, function () { setLid(true); });
       line('chassis empty · fans and psu first', 'muted');
-      wait(3.0 * 1000, function () { line('cpu seated · dimms by channel', 'muted'); });
-      wait(5.1 * 1000, function () { line('risers in · drives last', 'muted'); });
-      whenSeated(function () {
-        finishAssembly();
-        line('all units seated · power on', 'ok');
-        powerOn();
-      });
+      wait(3000, function () { line('cpu seated · dimms by channel', 'muted'); });
+      wait(5100, function () { line('risers in · drives last', 'muted'); });
+      assemble();
     });
   } else {
-    setLid(true);
     finishAssembly();
+    setLid(true);
   }
 
   if (first && !reduced) {
@@ -6872,5 +6843,126 @@
     tick();
   }
 
-  window.setInterval(tick, 1000);
+  const socketsLab = [];
+  for (const [kind, selector, attr] of [
+    ['cpu', '.cpu-slot', 'cpu'], ['sink', '.cpu-slot', 'cpu'], ['fan', '.fan[data-fan]', 'fan'],
+    ['psu', '.psu[data-psu]', 'psu'], ['dimm', '.dimm[data-dimm]', 'dimm'],
+    ['disk', '.bay.pick[data-unit]', 'unit'], ['riser', '.riser[data-riser]', 'riser']
+  ]) {
+    for (const node of liveBoard.querySelectorAll(selector)) {
+      const raw = node.dataset[attr];
+      const id = kind === 'dimm' ? raw : Number(raw.replace(/^hdd/, ''));
+      if (kind === 'disk' && !L.raid.drive(id)) continue;
+      socketsLab.push({ kind, node, id, flag: kind === 'cpu' ? 'opened' : 'pulled', out: false });
+    }
+  }
+  function desktopHost() {
+    const missing = { cpu: [], sink: [], fan: [], psu: [], dimm: [], disk: [], riser: [] };
+    for (const { kind, node, id, flag } of socketsLab) if (node.classList.contains(flag)) missing[kind].push(id);
+    const running = state.powered && !L.hung();
+    const { mode, pxe, netStack, above4g, vmedia } = nv;
+    return { powered: state.powered, running, mobile: false, lid: state.lid, missing,
+      load: running ? thermal.load : 0, heat: thermal.heat, watts: mainsDown ? 0 : metric('power').v,
+      rpm: state.powered && missing.fan.length < HW.fan.n ? fanRpmNow(nv) : 0, nv: { mode, pxe, netStack, above4g, vmedia } };
+  }
+  function reportParts() {
+    if (!desktopActive || L.host()?.mobile) return;
+    for (const unit of socketsLab) {
+      const { node, kind, id, flag } = unit;
+      const out = node.classList.contains(flag);
+      if (unit.out === out) continue;
+      unit.out = out;
+      const hot = state.powered && !L.hung() && ['fan', 'disk', 'psu'].includes(kind);
+      if (hot && out) hotParts.add(node);
+      L.emit('part', { kind, id, out, powered: state.powered, message: kind.toUpperCase() + ' ' + id + (out ? ' removed' : ' installed') });
+      if (hot && !out && hotParts.delete(node)) {
+        window.unlockBadge?.('swap');
+        if (kind === 'psu' && L.ac() === 2) window.unlockBadge?.('uptime');
+      }
+    }
+  }
+  const access = new Map();
+  function bindAccess(node, label, action) {
+    node.setAttribute('role', 'button');
+    node.setAttribute('aria-label', label);
+    node.setAttribute('tabindex', '-1');
+    access.set(node, action);
+    node.addEventListener('keydown', e => {
+      if (!serviceReady() || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    });
+  }
+  for (const port of liveBoard.querySelectorAll('.port-locator')) {
+    const name = port.dataset.iface;
+    bindAccess(port, name + ' · Rear panel', () => L.rear(name));
+  }
+  bindAccess(liveBoard.querySelector('[data-unit="bmc"]'), 'BMC · Remote management', () => L.management());
+  for (const bay of liveBoard.querySelectorAll('.bay.pick')) {
+    const id = Number(bay.dataset.unit.slice(3));
+    bindAccess(bay.querySelector('.drive-body'), 'Replace SSD in bay ' + id, () => {
+      if (!bay.classList.contains('pulled')) return;
+      const old = L.raid.drive(id).serial;
+      if (!confirm('Replace ' + old + ' in carrier ' + id + '? The new SSD is blank.')) return;
+      if (L.raid.replace(id)) line('Bay ' + id + ' · fitted ' + L.raid.drive(id).serial, 'ok');
+      else line('Keep this drive. The array needs it to recover.', 'warn');
+    });
+  }
+  function accessTarget(e) {
+    if (!serviceReady()) return;
+    const node = e.target.closest('.port-locator, [data-unit="bmc"], .bay.pulled .drive-body');
+    if (access.has(node)) return node;
+  }
+  function syncAccess() {
+    for (const node of access.keys()) {
+      const visible = !node.matches('.drive-body') || node.closest('.bay.pulled');
+      node.setAttribute('tabindex', visible && serviceReady() ? '0' : '-1');
+    }
+  }
+  function syncLinks() {
+    for (const { kind, id, node } of socketsLab) {
+      if (kind === 'psu') node.classList.toggle('no-input', !L.net.feed(id));
+      if (kind === 'disk') node.classList.toggle('failed', L.raid.drive(id).failed);
+    }
+    for (const port of liveBoard.querySelectorAll('.port-locator')) port.classList.toggle('link-down', !L.net.up(port.dataset.iface));
+    liveBoard.querySelector('[data-unit="bmc"]').classList.toggle('link-down', !L.bmc());
+    syncAccess();
+    rig.classList.toggle('halted', L.hung());
+  }
+  function labInventory(source) {
+    const h = desktopHost();
+    if (source === 'bmc' ? !L.bmc() : source === 'os' ? !h.running : !h.powered) return '';
+    L.emit('inventory', { source, signature: L.signature(h) });
+    return [HW.board.model + ' · ' + cpuState(nv).sockets + ' CPU · ' + dimmState().gb + ' GB',
+      (HW.fan.n - h.missing.fan.length) + ' fans · ' + (HW.psu.n - h.missing.psu.length) + ' PSU',
+      ...HW.bay.filter(b => !b.filler && !h.missing.disk.includes(b.bay)).map(b => 'Bay ' + b.bay + ': ' + L.raid.drive(b.bay).serial)].join('\n');
+  }
+  desktopActive = true;
+  L.connect('desktop', {
+    host: desktopHost, inspect: labInventory,
+    restore(h) {
+      if (first && !reduced) return;
+      nv = loadNv();
+      state.powered = h.powered;
+      state.lid = !!h.lid;
+      rig.classList.toggle('lid-off', state.lid);
+      for (const s of socketsLab) {
+        s.out = Array.isArray(h.missing[s.kind]) && h.missing[s.kind].includes(s.id);
+        s.node.classList.toggle(s.flag, s.out);
+        if (s.kind === 'disk') s.node.classList.toggle('unlatched', s.out);
+      }
+      setPower(state.powered ? 'on' : 'standby');
+      save();
+    },
+    power(on, reason) {
+      if (state.powered === on || (on && rig.classList.contains('init'))) return;
+      if (on && nv.powerOnPw) document.getElementById('management').close();
+      if (on) powerOn(reason); else powerOff(reason);
+    },
+    resetting: () => rig.classList.contains('bmc-reset'),
+    log(e) { selAdd(e.message, e.level); if (e.type === 'fault' || e.type === 'thermal') line(e.message, e.level); },
+    sync() { syncLinks(); updateFault(); }
+  });
+  window.setInterval(() => { if (!L.host()?.mobile) tick(); }, 1000);
 })();

@@ -1,0 +1,81 @@
+#awards {
+    width: min(94vw, 510px);
+}
+#awards header {
+    padding-bottom: 12px;
+}
+#awards header div {
+    gap: 2px;
+}
+#awards select {
+    margin: 0 9px 9px;
+    border: 2px solid #111;
+    padding: 8px;
+    color: #fff;
+    background: #383838;
+    font: inherit;
+    cursor: pointer;
+    color-scheme: dark;
+}
+#awards :is(select, ol):focus-visible, #scores:focus-visible {
+    outline: 2px solid #ffdf51;
+    outline-offset: 2px;
+}
+#awards li small {
+    display: block;
+    font-size: 12px;
+    margin-bottom: 4px;
+    color: #bcbcbc;
+}
+#awards li small .Common { color: #cbe8c6; }
+#awards li small .Rare { color: #83d6ff; }
+#awards li small .Epic { color: #d3acff; }
+#awards li small .Legendary { color: #ffbf63; }
+#awards li.unlocked {
+    box-shadow: inset 3px 0 #94ed62;
+    background: #21251f;
+}
+#awards li:has(.case-report) svg {
+    top: 12px;
+    transform: none;
+}
+#awards .case-report {
+    margin: 10px 0 0 -56px;
+    padding: 10px 12px;
+    background: #141a16;
+    color: #d7dfd8;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+#awards details.case-report { padding-block: 0; }
+#awards .case-report :is(b, summary, .case-lesson) { color: #a4ed80; }
+#awards .case-report summary {
+    cursor: pointer;
+    font-weight: bold;
+    padding-block: 12px;
+}
+#awards .case-report p {
+    padding: 0 0 10px;
+    text-align: left;
+    font-size: inherit;
+}
+#awards .case-report a {
+    display: inline-block;
+    padding-block: 10px;
+    color: #83d6ff;
+    text-decoration: underline;
+}
+#awards .case-report :is(summary, a):hover { color: #ffdf51; }
+#awards .case-report :focus-visible {
+    outline: 2px solid #ffdf51;
+    outline-offset: 2px;
+}
+@media (max-height: 440px) {
+    #awards { max-height: 96dvh; }
+    #awards header { padding: 8px 12px; }
+    #awards p { padding: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #awards, #awards::backdrop { transition: none; }
+    #earned > div { animation: none; }
+}
